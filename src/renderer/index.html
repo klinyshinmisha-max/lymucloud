@@ -46,11 +46,6 @@
       <button class="top-icon" id="btnSettings" title="Настройки" aria-label="Настройки">
         <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
-      <button class="top-pill top-lang" id="btnLang" title="Язык">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>
-        <span>Русский</span>
-        <svg class="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-      </button>
     </div>
   </div>
 
@@ -129,7 +124,7 @@
       <div class="field">
         <label>Никнейм</label>
         <input class="input" id="offlineNick" type="text" maxlength="16" placeholder="Player" autocomplete="off">
-        <small class="hint">3–16 символов: латинские буквы, цифры и _</small>
+        <small class="hint">3–16 символов: латинские буквы, цифры и _. Подходит для одиночной игры и серверов без лицензии (online-mode=false). Для лицензионных серверов нужен вход через Microsoft.</small>
       </div>
       <button class="btn-white-sm" id="offlineAdd">Добавить профиль</button>
     </div>
@@ -184,14 +179,6 @@
         <div class="field" id="loaderVerField">
           <label class="field-label" id="loaderVerLabel">Версия загрузчика</label>
           <select class="input select" id="loaderVerSelect"></select>
-        </div>
-        <div class="field hidden" id="optifineField">
-          <label class="field-label">Установщик OptiFine (.jar)</label>
-          <div class="row">
-            <input class="input" id="optifinePath" readonly placeholder="Файл не выбран">
-            <button class="btn-ghost-sm" id="optifinePick">Выбрать</button>
-          </div>
-          <small class="hint">Скачайте OptiFine_&lt;версия&gt;_HD_U_*.jar с optifine.net и выберите его здесь.</small>
         </div>
         <button class="btn-white-wide" id="installBtn">Установить</button>
         <div class="prog-card hidden" id="installProgressCard">
@@ -277,7 +264,6 @@
     <div class="seg-tabs seg-settings" id="settingsTabs">
       <button class="seg-tab active" data-stab="game">Игра</button>
       <button class="seg-tab" data-stab="window">Окно</button>
-      <button class="seg-tab" data-stab="versions">Версии</button>
     </div>
     <div class="set-pane" id="setPaneGame">
       <div class="set-row">
@@ -326,20 +312,6 @@
       <div class="set-row">
         <label>Полноэкранный режим</label>
         <button class="toggle" id="setFullscreen" aria-pressed="false"><i></i></button>
-      </div>
-    </div>
-    <div class="set-pane hidden" id="setPaneVersions">
-      <div class="set-row">
-        <label>Показывать релизы</label>
-        <button class="toggle" id="setShowReleases" aria-pressed="true"><i></i></button>
-      </div>
-      <div class="set-row">
-        <label>Показывать снапшоты</label>
-        <button class="toggle" id="setShowSnapshots" aria-pressed="false"><i></i></button>
-      </div>
-      <div class="set-row">
-        <label>Показывать старые (Alpha/Beta)</label>
-        <button class="toggle" id="setShowOld" aria-pressed="false"><i></i></button>
       </div>
     </div>
     <div class="set-footer">

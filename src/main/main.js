@@ -3,6 +3,12 @@ const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+
+// Меньше памяти: без лишнего spare-renderer процесса и с ограниченным V8 heap.
+if (process.platform === 'win32' || process.platform === 'linux') {
+  app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,Translate,BackForwardCache');
+  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=192');
+}
 const store = require('./store');
 const minecraft = require('./minecraft');
 const { ensureJava } = require('./java');
@@ -121,7 +127,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
-      spellcheck: false
+      spellcheck: false,
+      backgroundThrottling: true
     }
   });
   win.once('ready-to-show', () => win.show());
@@ -182,7 +189,7 @@ async function createOrUpdateProfile({ mcVersion, loader = 'vanilla', loaderVers
     : `${mcVersion}-${loader}`.replace(/[^a-zA-Z0-9._-]/g, '_');
   const profile = {
     id,
-    name: name || `${mcVersion} · ${LOADER_LABELS[loader] || loader}`,
+    name: name || `${mcVersion} ${LOADER_LABELS[loader] || loader}`,
     mcVersion,
     loader,
     loaderVersion: loaderVersion || '',
@@ -374,9 +381,6 @@ function setupIpc() {
     next.afterLaunch = ['keep', 'minimize', 'close'].includes(next.afterLaunch) ? next.afterLaunch : 'keep';
     next.closeOnLaunch = next.afterLaunch !== 'keep';
     next.speedLimitKb = Math.round(clamp(next.speedLimitKb, 0, 1000000, 0));
-    next.showReleases = next.showReleases !== false;
-    next.showSnapshots = !!next.showSnapshots;
-    next.showOld = !!next.showOld;
     next.gameDir = String(next.gameDir || '').trim();
     next.javaPath = String(next.javaPath || '').trim();
     next.microsoftClientId = String(next.microsoftClientId || '').trim();
@@ -401,7 +405,8 @@ function setupIpc() {
 
   ipcMain.handle('versions:list', async (_e, opts) => {
     try {
-      return { ok: true, data: await minecraft.listVersions(store.baseDir(), opts || {}) };
+      // Всегда показываем только релизы — без снапшотов и старых Alpha/Beta.
+      return { ok: true, data: await minecraft.listVersions(store.baseDir(), { ...(opts || {}), releases: true, snapshots: false, old: false }) };
     } catch (e) {
       return { ok: false, error: e.message };
     }

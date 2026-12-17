@@ -75,15 +75,18 @@ async function fileMatches(dest, opts) {
 async function downloadOne(url, dest, opts = {}) {
   const timeoutMs = opts.timeoutMs || 60000;
   const tries = opts.tries || 4;
+  const urls = (Array.isArray(url) ? url : [url]).filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u));
+  if (!urls.length) throw new Error('Нет ссылки для скачивания');
   if (await fileMatches(dest, opts)) return { skipped: true, dest };
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   let lastErr = null;
   for (let attempt = 1; attempt <= tries; attempt++) {
+    const currentUrl = urls[(attempt - 1) % urls.length];
     const tmp = dest + '.part';
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      const res = await fetch(url, {
+      const res = await fetch(currentUrl, {
         headers: { 'User-Agent': UA },
         signal: ctrl.signal,
         redirect: 'follow'

@@ -14,9 +14,8 @@ const {
 const { Version, MinecraftFolder } = require('@xmcl/core');
 const { downloadOne, downloadQueueRobust } = require('./downloader');
 
-const UA = 'LymuCloudLauncher/1.0.0 (+https://launcher.lymucloud.ru)';
+const UA = 'LymuCloudLauncher/1.1.0 (+https://launcher.lymucloud.ru)';
 const MANIFEST_URL = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
-const RESOURCES_URL = 'https://resources.download.minecraft.net';
 
 let manifestCache = null;
 let manifestAt = 0;
@@ -161,7 +160,25 @@ function compareVersionDesc(a, b) {
 
 async function listLoaderVersions(loader, mcVersion) {
   if (loader === 'vanilla') return [{ version: 'latest', type: 'release' }];
-  if (loader === 'optifine') return [{ version: 'file', type: 'file' }];
+
+  if (loader === 'optifine') {
+    try {
+      const data = JSON.parse(await httpText(`https://bmclapi2.bangbang93.com/optifine/${encodeURIComponent(mcVersion)}`, 20000));
+      if (!Array.isArray(data)) return [];
+      const list = data
+        .filter((x) => x && x.filename && x.type && x.patch && !/^preview_/i.test(x.filename) && !/preview/i.test(String(x.patch)))
+        .map((x) => ({
+          version: `${x.type}/${x.patch}`,
+          label: `${String(x.type).replace(/_/g, ' ')} ${x.patch}`,
+          type: 'release',
+          filename: x.filename
+        }));
+      list.sort((a, b) => String(b.filename).localeCompare(String(a.filename), undefined, { numeric: true }));
+      return list.slice(0, 40);
+    } catch (_) {
+      return [];
+    }
+  }
 
   if (loader === 'fabric') {
     const data = JSON.parse(await httpText(`https://meta.fabricmc.net/v2/versions/loader/${encodeURIComponent(mcVersion)}`));
@@ -248,27 +265,40 @@ async function withRetries(label, fn, tries, log) {
   throw lastErr;
 }
 
+const ASSET_HOSTS = [
+  'https://resources.download.minecraft.net',
+  'https://bmclapi2.bangbang93.com/assets'
+];
+const LIBRARY_HOSTS = [
+  'https://libraries.minecraft.net/',
+  'https://bmclapi2.bangbang93.com/maven/',
+  'https://maven.minecraftforge.net/',
+  'https://maven.neoforged.net/releases/',
+  'https://maven.fabricmc.net/'
+];
+
+// Скачивание библиотек/нативов и ресурсов с ограничением параллелизма и запасными зеркалами.
 async function installDependenciesCustom(versionId, folder, emit, log) {
   const resolved = await Version.parse(folder, versionId);
 
   // --- Libraries ---
   const libItems = [];
   const seen = new Set();
-  const missingLibs = [];
+  let skipped = 0;
   for (const lib of resolved.libraries || []) {
-    const dl = lib.download;
-    if (!dl || !dl.url) {
-      if (lib.name) missingLibs.push(lib.name);
-      continue;
-    }
+    const dl = lib.download || {};
     const rel = dl.path || lib.path;
-    if (!rel) continue;
+    if (!rel) { skipped++; continue; }
     const dest = path.join(folder.libraries, rel);
     if (seen.has(dest)) continue;
     seen.add(dest);
-    libItems.push({ url: dl.url, dest, sha1: dl.sha1, size: dl.size, label: lib.name || rel });
+    const urls = [];
+    if (dl.url) urls.push(dl.url);
+    for (const host of LIBRARY_HOSTS) urls.push(host + rel);
+    const uniqueUrls = [...new Set(urls)];
+    libItems.push({ url: uniqueUrls.length === 1 ? uniqueUrls[0] : uniqueUrls, dest, sha1: dl.sha1, size: dl.size, label: lib.name || rel });
   }
-  if (missingLibs.length) log && log(`Библиотеки без прямой ссылки: ${missingLibs.length} (${missingLibs.slice(0, 3).join(', ')}…)`);
+  if (skipped) log && log(`Пропущено библиотек без пути: ${skipped}`);
   if (libItems.length) {
     log && log(`Загрузка библиотек: ${libItems.length}`);
     let lastEmit = 0;
@@ -276,13 +306,13 @@ async function installDependenciesCustom(versionId, folder, emit, log) {
       const now = Date.now();
       if (now - lastEmit < 130) return;
       lastEmit = now;
-      emit('Библиотеки', 8 + Math.round((done / total) * 14), it.label);
+      emit('Библиотеки', 20 + Math.round((done / total) * 25), it.label);
     }, log);
     if (!res.ok) {
       throw new Error(`Не удалось скачать библиотеки: ${res.failed.length} (${res.failed[0].item.label}: ${errText(res.failed[0].error)})`);
     }
   }
-  emit('Библиотеки', 22, '');
+  emit('Библиотеки', 46, '');
 
   // --- Assets ---
   const ai = resolved.assetIndex;
@@ -299,8 +329,9 @@ async function installDependenciesCustom(versionId, folder, emit, log) {
       if (!obj || !obj.hash) continue;
       if (!itemsByHash.has(obj.hash)) {
         const h = obj.hash;
+        const urls = ASSET_HOSTS.map((host) => `${host}/${h.slice(0, 2)}/${h}`);
         itemsByHash.set(h, {
-          url: `${RESOURCES_URL}/${h.slice(0, 2)}/${h}`,
+          url: urls,
           dest: path.join(assetsRoot, 'objects', h.slice(0, 2), h),
           sha1: h,
           size: obj.size,
@@ -315,7 +346,7 @@ async function installDependenciesCustom(versionId, folder, emit, log) {
       const now = Date.now();
       if (now - lastEmit < 130) return;
       lastEmit = now;
-      emit('Ресурсы', 23 + Math.round((done / total) * 74), it.label);
+      emit('Ресурсы', 46 + Math.round((done / total) * 50), it.label);
     }, log);
     if (!res.ok) {
       throw new Error(`Не удалось скачать ресурсы: ${res.failed.length} (${res.failed[0].item.label}: ${errText(res.failed[0].error)})`);
@@ -348,7 +379,7 @@ async function installDependenciesCustom(versionId, folder, emit, log) {
       }
     }
   }
-  emit('Ресурсы', 99, '');
+  emit('Ресурсы', 98, '');
   return resolved;
 }
 
@@ -360,12 +391,12 @@ async function installProfile({ mcVersion, loader = 'vanilla', loaderVersion, op
   say(`Установка Minecraft ${mcVersion}${loader !== 'vanilla' ? ' · ' + loader : ''}…`);
   const meta = await findVersionMeta(baseDir, mcVersion);
 
-  // 1. Version json + client jar (всего 2 файла)
+  // 1. Version json + client jar
   emit('Minecraft', 1);
   await withRetries('Minecraft', async () => {
     await installVersion(meta, folder, { side: 'client' });
   }, 3, log);
-  emit('Minecraft', 6);
+  emit('Minecraft', 8);
   say('Базовые файлы Minecraft установлены');
 
   let versionId = mcVersion;
@@ -378,7 +409,7 @@ async function installProfile({ mcVersion, loader = 'vanilla', loaderVersion, op
         if (!list.length) throw new Error('Fabric не поддерживает версию ' + mcVersion);
         resolvedLoaderVersion = list[0].version;
       }
-      emit('Fabric', 7);
+      emit('Fabric', 10);
       say(`Установка Fabric ${resolvedLoaderVersion}…`);
       versionId = await installFabric({ minecraftVersion: mcVersion, version: resolvedLoaderVersion, minecraft: folder });
     } else if (loader === 'quilt') {
@@ -387,39 +418,58 @@ async function installProfile({ mcVersion, loader = 'vanilla', loaderVersion, op
         if (!list.length) throw new Error('Quilt не поддерживает версию ' + mcVersion);
         resolvedLoaderVersion = list[0].version;
       }
-      emit('Quilt', 7);
+      emit('Quilt', 10);
       say(`Установка Quilt ${resolvedLoaderVersion}…`);
       versionId = await installQuiltVersion({ minecraftVersion: mcVersion, version: resolvedLoaderVersion, minecraft: folder });
     } else if (loader === 'forge') {
       if (!loaderVersion) throw new Error('Не выбрана версия Forge');
-      emit('Forge', 7);
+      emit('Forge', 10);
       say(`Установка Forge ${loaderVersion}…`);
       const opts = { side: 'client', librariesDownloadConcurrency: 6 };
       if (javaExe) opts.java = javaExe;
       versionId = await installForge({ mcversion: mcVersion, version: loaderVersion }, folder, opts);
     } else if (loader === 'neoforge') {
       if (!loaderVersion) throw new Error('Не выбрана версия NeoForge');
-      emit('NeoForge', 7);
+      emit('NeoForge', 10);
       say(`Установка NeoForge ${loaderVersion}…`);
       const opts = { side: 'client', librariesDownloadConcurrency: 6 };
       if (javaExe) opts.java = javaExe;
       versionId = await installNeoForged('neoforge', loaderVersion, folder, opts);
     } else if (loader === 'optifine') {
-      const jar = optifineJar || loaderVersion;
-      if (!jar || !fs.existsSync(jar)) throw new Error('Выберите файл установщика OptiFine (.jar)');
-      emit('OptiFine', 7);
+      let opt = loaderVersion;
+      if (!opt) {
+        const list = await listLoaderVersions('optifine', mcVersion);
+        if (!list.length) throw new Error('OptiFine не найден для Minecraft ' + mcVersion);
+        opt = list[0].version;
+      }
+      let jar = optifineJar;
+      if (!jar) {
+        const parts = String(opt).split('/');
+        const ofType = parts[0];
+        const ofPatch = parts.slice(1).join('/');
+        if (!ofType || !ofPatch) throw new Error('Некорректная версия OptiFine: ' + opt);
+        const safeName = `OptiFine_${mcVersion}_${ofType}_${ofPatch}.jar`.replace(/[^A-Za-z0-9._-]/g, '_');
+        const dest = path.join(baseDir, 'cache', 'optifine', safeName);
+        const url = `https://bmclapi2.bangbang93.com/optifine/${encodeURIComponent(mcVersion)}/${encodeURIComponent(ofType)}/${encodeURIComponent(ofPatch)}`;
+        emit('OptiFine', 11, safeName);
+        say('Скачиваем OptiFine ' + ofType + ' ' + ofPatch + '…');
+        await downloadOne(url, dest, { timeoutMs: 180000, tries: 4 });
+        jar = dest;
+      }
+      if (!jar || !fs.existsSync(jar)) throw new Error('Файл установщика OptiFine не найден');
+      emit('OptiFine', 12);
       say('Установка OptiFine…');
       const opts = {};
       if (javaExe) opts.java = javaExe;
       versionId = await installOptifine(jar, folder, opts);
-      resolvedLoaderVersion = path.basename(jar);
+      resolvedLoaderVersion = opt;
     } else {
       throw new Error('Неизвестный загрузчик: ' + loader);
     }
-    emit('Загрузчик', 8, '');
+    emit('Загрузчик', 15, '');
   }
 
-  // 2. Libraries + assets for the resolved version (свой загрузчик с ограничением параллелизма)
+  // 2. Библиотеки, нативы и ресурсы (ограниченный параллелизм + зеркала + проверка SHA-1)
   await installDependenciesCustom(versionId, folder, emit, log);
 
   emit('Готово', 100);

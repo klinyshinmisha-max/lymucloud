@@ -11,7 +11,7 @@ let install = { installing: false, progress: { stage: '', pct: 0, name: '' }, lo
 let versions = {
   loaded: false, query: '', items: [], latest: null,
   selected: null, loader: 'vanilla', loaders: [], loaderVersion: '',
-  loadingLoaders: false, loadersCache: {}, optifinePath: '', listLoading: false, reqId: 0
+  loadingLoaders: false, loadersCache: {}, listLoading: false, reqId: 0
 };
 let modsState = {
   tab: 'catalog', source: 'modrinth', type: 'mod', category: '', query: '', results: [],
@@ -184,8 +184,12 @@ function renderVersionDropdown() {
   } else {
     menu.innerHTML = profiles.map((p) => {
       const isActive = p.id === S.config.activeProfileId;
+      let lv = '';
+      if (p.loaderVersion && p.loader !== 'vanilla') {
+        lv = ' ' + (p.loader === 'optifine' ? String(p.loaderVersion).replace('/', ' ') : p.loaderVersion);
+      }
       return `<button class="dd-item ${isActive ? 'active' : ''}" data-pid="${esc(p.id)}">
-        <span class="dd-item-main"><b>${esc(p.name)}</b><small>Minecraft ${esc(p.mcVersion)} · ${esc(loaderLabel(p.loader))}${p.loaderVersion && p.loader !== 'optifine' && p.loader !== 'vanilla' ? ' ' + esc(p.loaderVersion) : ''}${p.source === 'modpack' ? ' · сборка' : ''}</small></span>
+        <span class="dd-item-main"><b>${esc(p.name)}</b><small>Minecraft ${esc(p.mcVersion)} · ${esc(loaderLabel(p.loader))}${esc(lv)}${p.source === 'modpack' ? ' · сборка' : ''}</small></span>
         ${isActive ? '<span class="dd-item-check">✓</span>' : ''}
       </button>`;
     }).join('');
@@ -332,18 +336,6 @@ async function addOfflineAccount() {
 /* ============================================================
    VERSIONS MODAL
    ============================================================ */
-function resetVersionsCache() {
-  versions.loaded = false;
-  versions.listLoading = false;
-  versions.items = [];
-  versions.selected = null;
-  versions.loader = 'vanilla';
-  versions.loaders = [];
-  versions.loaderVersion = '';
-  versions.optifinePath = '';
-  versions.loadersCache = {};
-  versions.reqId++;
-}
 async function openVersionsModal() {
   openModal('ovVersions');
   const p = activeProfile();
@@ -351,7 +343,7 @@ async function openVersionsModal() {
     if (p && !versions.selected) {
       versions.selected = p.mcVersion;
       versions.loader = p.loader || 'vanilla';
-      versions.loaderVersion = p.loader !== 'vanilla' && p.loader !== 'optifine' ? (p.loaderVersion || '') : '';
+      versions.loaderVersion = p.loader !== 'vanilla' ? (p.loaderVersion || '') : '';
     }
     loadVersions();
   } else {
@@ -363,15 +355,9 @@ async function loadVersions() {
   const reqId = ++versions.reqId;
   versions.listLoading = true;
   renderVersionList();
-  const st = (S && S.config.settings) || {};
   let res;
   try {
-    res = await api.listVersions({
-      query: versions.query,
-      releases: st.showReleases !== false,
-      snapshots: !!st.showSnapshots,
-      old: !!st.showOld
-    });
+    res = await api.listVersions({ query: versions.query });
   } catch (e) {
     res = { ok: false, error: String((e && e.message) || e) };
   }
@@ -401,7 +387,7 @@ async function loadVersions() {
   }
   renderVersionList();
   renderVersionSide();
-  if (versions.selected && versions.loader !== 'vanilla' && versions.loader !== 'optifine' && !versions.loaders.length && !versions.loadingLoaders) {
+  if (versions.selected && versions.loader !== 'vanilla' && !versions.loaders.length && !versions.loadingLoaders) {
     fetchLoaderVersions();
   }
 }
@@ -413,7 +399,7 @@ function renderVersionList() {
     return;
   }
   if (!versions.items.length) {
-    box.innerHTML = '<div class="empty-line">Нет версий по выбранным фильтрам. Включите снапшоты или старые версии в настройках → «Версии».</div>';
+    box.innerHTML = '<div class="empty-line">Версия не найдена. Попробуйте изменить запрос.</div>';
     return;
   }
   const list = versions.items.slice(0, 300);
@@ -431,14 +417,11 @@ function renderVersionSide() {
   sel.textContent = versions.selected || 'Выберите версию';
   $$('#loaderGrid .loader-item').forEach((b) => b.classList.toggle('active', b.dataset.loader === versions.loader));
   const verField = $('#loaderVerField');
-  const ofField = $('#optifineField');
   const select = $('#loaderVerSelect');
-  const isOpt = versions.loader === 'optifine';
   const isVanilla = versions.loader === 'vanilla';
-  ofField.classList.toggle('hidden', !isOpt);
-  verField.classList.toggle('hidden', isVanilla || isOpt);
-  if (!isVanilla && !isOpt) {
-    $('#loaderVerLabel').textContent = `Версия ${loaderLabel(versions.loader)}`;
+  verField.classList.toggle('hidden', isVanilla);
+  if (!isVanilla) {
+    $('#loaderVerLabel').textContent = versions.loader === 'optifine' ? 'Версия OptiFine (установится автоматически)' : `Версия ${loaderLabel(versions.loader)}`;
     if (versions.loadingLoaders) {
       select.innerHTML = '<option>Загрузка…</option>';
       select.disabled = true;
@@ -449,29 +432,27 @@ function renderVersionSide() {
       select.disabled = false;
       select.innerHTML = versions.loaders.map((l) => {
         const suffix = l.type === 'recommended' ? ' · рекомендуемая' : l.type === 'latest' ? ' · последняя' : l.type === 'beta' ? ' · beta' : '';
-        return `<option value="${esc(l.version)}" ${l.version === versions.loaderVersion ? 'selected' : ''}>${esc(l.version)}${suffix}</option>`;
+        return `<option value="${esc(l.version)}" ${l.version === versions.loaderVersion ? 'selected' : ''}>${esc(l.label || l.version)}${suffix}</option>`;
       }).join('');
     }
   }
-  if (isOpt) $('#optifinePath').value = versions.optifinePath || '';
   const btn = $('#installBtn');
   let canInstall = !!versions.selected && !install.installing;
-  if (!isVanilla && !isOpt) canInstall = canInstall && !versions.loadingLoaders && versions.loaders.length > 0 && !!versions.loaderVersion;
-  if (isOpt) canInstall = canInstall && !!versions.optifinePath;
+  if (!isVanilla) canInstall = canInstall && !versions.loadingLoaders && versions.loaders.length > 0 && !!versions.loaderVersion;
   btn.disabled = !canInstall;
   btn.textContent = install.installing ? 'Установка…' : (isVanilla ? 'Установить Vanilla' : `Установить ${loaderLabel(versions.loader)}`);
 }
 async function onVersionSelected(skipFetch) {
   renderVersionList();
   renderVersionSide();
-  if (!skipFetch && versions.loader !== 'vanilla' && versions.loader !== 'optifine') {
+  if (!skipFetch && versions.loader !== 'vanilla') {
     await fetchLoaderVersions();
   }
 }
 async function fetchLoaderVersions() {
   if (!versions.selected) return;
   const { loader, selected } = versions;
-  if (loader === 'vanilla' || loader === 'optifine') return;
+  if (loader === 'vanilla') return;
   const key = selected + '|' + loader;
   if (versions.loadersCache[key]) {
     versions.loaders = versions.loadersCache[key];
@@ -529,8 +510,7 @@ async function doInstall() {
     loader: versions.loader,
     source: 'manual'
   };
-  if (versions.loader !== 'vanilla' && versions.loader !== 'optifine') params.loaderVersion = versions.loaderVersion;
-  if (versions.loader === 'optifine') params.optifineJar = versions.optifinePath;
+  if (versions.loader !== 'vanilla') params.loaderVersion = versions.loaderVersion;
   install.installing = true;
   install.log = [];
   install.progress = { stage: 'Подготовка…', pct: 0, name: '' };
@@ -817,9 +797,6 @@ function renderSettings() {
   $('#setWidth').value = st.width || 854;
   $('#setHeight').value = st.height || 480;
   setToggle($('#setFullscreen'), !!st.fullscreen);
-  setToggle($('#setShowReleases'), st.showReleases !== false);
-  setToggle($('#setShowSnapshots'), !!st.showSnapshots);
-  setToggle($('#setShowOld'), !!st.showOld);
   updateFooterStats(S.stats || { version: S.version, memMb: 0, totalPlayMs: 0, lastLaunchMs: 0 });
 }
 async function saveSettingsPatch(patch) {
@@ -950,7 +927,6 @@ function bind() {
   $('#btnAddons').addEventListener('click', () => openModal('ovAddons'));
   $('#btnConsole').addEventListener('click', () => openModal('ovConsole'));
   $('#btnSettings').addEventListener('click', () => openModal('ovSettings'));
-  $('#btnLang').addEventListener('click', () => toast('Язык интерфейса: Русский'));
 
   // main launch card
   $('#accDDBtn').addEventListener('click', () => {
@@ -1101,18 +1077,11 @@ function bind() {
     versions.loaders = [];
     versions.loaderVersion = '';
     renderVersionSide();
-    if (versions.loader !== 'vanilla' && versions.loader !== 'optifine') await fetchLoaderVersions();
+    if (versions.loader !== 'vanilla') await fetchLoaderVersions();
   });
   $('#loaderVerSelect').addEventListener('change', (e) => {
     versions.loaderVersion = e.target.value;
     renderVersionSide();
-  });
-  $('#optifinePick').addEventListener('click', async () => {
-    const file = await api.pickFile({ filters: [{ name: 'OptiFine installer', extensions: ['jar'] }] });
-    if (file) {
-      versions.optifinePath = file;
-      renderVersionSide();
-    }
   });
   $('#installBtn').addEventListener('click', doInstall);
 
@@ -1195,7 +1164,6 @@ function bind() {
     $$('#settingsTabs .seg-tab').forEach((x) => x.classList.toggle('active', x === b));
     $('#setPaneGame').classList.toggle('hidden', tab !== 'game');
     $('#setPaneWindow').classList.toggle('hidden', tab !== 'window');
-    $('#setPaneVersions').classList.toggle('hidden', tab !== 'versions');
   });
   $('#setAutoMemory').addEventListener('click', async () => {
     const st = S.config.settings;
@@ -1231,13 +1199,6 @@ function bind() {
   $('#setWidth').addEventListener('change', (e) => saveSettingsPatch({ width: Number(e.target.value) || 854 }));
   $('#setHeight').addEventListener('change', (e) => saveSettingsPatch({ height: Number(e.target.value) || 480 }));
   $('#setFullscreen').addEventListener('click', () => saveSettingsPatch({ fullscreen: !S.config.settings.fullscreen }));
-  const onVersionSetting = async (key, value) => {
-    resetVersionsCache();
-    await saveSettingsPatch({ [key]: value });
-  };
-  $('#setShowReleases').addEventListener('click', () => onVersionSetting('showReleases', !(S.config.settings.showReleases !== false)));
-  $('#setShowSnapshots').addEventListener('click', () => onVersionSetting('showSnapshots', !S.config.settings.showSnapshots));
-  $('#setShowOld').addEventListener('click', () => onVersionSetting('showOld', !S.config.settings.showOld));
   $('#checkUpdatesBtn').addEventListener('click', () => checkUpdates(false));
 
   // console

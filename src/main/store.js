@@ -27,9 +27,6 @@ const DEFAULTS = {
     afterLaunch: 'keep',
     closeOnLaunch: false,
     speedLimitKb: 0,
-    showReleases: true,
-    showSnapshots: false,
-    showOld: false,
     microsoftClientId: ''
   }
 };
@@ -65,9 +62,11 @@ function load() {
     settings.afterLaunch = settings.closeOnLaunch ? 'minimize' : 'keep';
   }
   const statsRaw = raw.stats || {};
+  const accounts = (Array.isArray(raw.accounts) ? raw.accounts : [])
+    .filter((a) => a && (a.type === 'offline' || a.type === 'microsoft'));
   cached = {
-    accounts: Array.isArray(raw.accounts) ? raw.accounts : [],
-    activeAccountId: raw.activeAccountId || null,
+    accounts,
+    activeAccountId: accounts.some((a) => a.id === raw.activeAccountId) ? raw.activeAccountId : (accounts[0] ? accounts[0].id : null),
     profiles: Array.isArray(raw.profiles) ? raw.profiles : [],
     activeProfileId: raw.activeProfileId || null,
     stats: {
