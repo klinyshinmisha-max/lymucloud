@@ -9,7 +9,44 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "postinstall": "node node_modules/electron/install.js"
+    "postinstall": "node node_modules/electron/install.js",
+    "dist": "electron-builder --win nsis --x64",
+    "dist:dir": "electron-builder --win dir --x64"
+  },
+  "build": {
+    "appId": "ru.lymucloud.launcher",
+    "productName": "LymuCloud Launcher",
+    "copyright": "Copyright © 2026 LymuCloud",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "LymuCloudLauncher-Setup.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "LymuCloud Launcher",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false
+    }
   },
   "dependencies": {
     "@xmcl/core": "2.15.1",
@@ -18,6 +55,7 @@
     "adm-zip": "^0.5.16"
   },
   "devDependencies": {
-    "electron": "45.7.0"
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
   }
 }

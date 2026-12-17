@@ -23,6 +23,12 @@
 - [@xmcl/user](https://www.npmjs.com/package/@xmcl/user) — авторизация Microsoft / Xbox
 - [adm-zip](https://www.npmjs.com/package/adm-zip) — работа с архивами модпаков
 
+## Скачать
+
+Готовый установщик для Windows 10/11 (64-bit):
+
+**https://launcher.lymucloud.ru/download/LymuCloudLauncher-Setup.exe**
+
 ## Запуск из исходников
 
 Требуется Node.js 22.12+ (рекомендуется) и npm.
@@ -31,6 +37,14 @@
 npm install
 npm start
 ```
+
+## Сборка Windows-установщика
+
+```bash
+npm run dist
+```
+
+Готовый файл появится в `dist/LymuCloudLauncher-Setup.exe` (NSIS, x64, иконка из `build/icon.ico`). На Windows сборка идёт напрямую; на Linux нужны `wine64`/`wine32` и `xvfb` (для генерации установщика NSIS).
 
 Для входа через Microsoft нужен собственный Azure Client ID:
 1. Создайте приложение в [Azure Portal](https://portal.azure.com/) (Azure Active Directory → App registrations).
