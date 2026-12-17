@@ -1,7 +1,7 @@
 {
   "name": "lymucloud-launcher",
   "productName": "LymuCloud Launcher",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "LymuCloud Launcher — быстрый, лёгкий и понятный лаунчер Minecraft",
   "main": "src/main/main.js",
   "author": "LymuCloud",
@@ -45,7 +45,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "LymuCloud Launcher",
       "runAfterFinish": true,
-      "deleteAppDataOnUninstall": false
+      "deleteAppDataOnUninstall": false,
+      "include": "build/installer.nsh"
     }
   },
   "dependencies": {

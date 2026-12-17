@@ -162,22 +162,24 @@ async function listLoaderVersions(loader, mcVersion) {
   if (loader === 'vanilla') return [{ version: 'latest', type: 'release' }];
 
   if (loader === 'optifine') {
-    try {
-      const data = JSON.parse(await httpText(`https://bmclapi2.bangbang93.com/optifine/${encodeURIComponent(mcVersion)}`, 20000));
-      if (!Array.isArray(data)) return [];
-      const list = data
-        .filter((x) => x && x.filename && x.type && x.patch && !/^preview_/i.test(x.filename) && !/preview/i.test(String(x.patch)))
-        .map((x) => ({
-          version: `${x.type}/${x.patch}`,
-          label: `${String(x.type).replace(/_/g, ' ')} ${x.patch}`,
-          type: 'release',
-          filename: x.filename
-        }));
-      list.sort((a, b) => String(b.filename).localeCompare(String(a.filename), undefined, { numeric: true }));
-      return list.slice(0, 40);
-    } catch (_) {
-      return [];
+    const hosts = ['https://bmclapi2.bangbang93.com', 'https://bmclapi.bangbang93.com', 'https://bmclapi.inth.ink'];
+    for (const host of hosts) {
+      try {
+        const data = JSON.parse(await httpText(`${host}/optifine/${encodeURIComponent(mcVersion)}`, 15000));
+        if (!Array.isArray(data) || !data.length) continue;
+        const list = data
+          .filter((x) => x && x.filename && x.type && x.patch && !/^preview_/i.test(x.filename) && !/preview/i.test(String(x.patch)))
+          .map((x) => ({
+            version: `${x.type}/${x.patch}`,
+            label: `${String(x.type).replace(/_/g, ' ')} ${x.patch}`,
+            type: 'release',
+            filename: x.filename
+          }));
+        list.sort((a, b) => String(b.filename).localeCompare(String(a.filename), undefined, { numeric: true }));
+        if (list.length) return list.slice(0, 40);
+      } catch (_) {}
     }
+    return [];
   }
 
   if (loader === 'fabric') {
@@ -263,6 +265,58 @@ async function withRetries(label, fn, tries, log) {
     }
   }
   throw lastErr;
+}
+
+function isJarFile(file) {
+  try {
+    if (!fs.existsSync(file) || fs.statSync(file).size < 100000) return false;
+    const fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(2);
+    try { fs.readSync(fd, buf, 0, 2, 0); } finally { fs.closeSync(fd); }
+    return buf[0] === 0x50 && buf[1] === 0x4b;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function downloadOptifineInstaller(baseDir, mcVersion, ofType, ofPatch, log) {
+  const filename = `OptiFine_${mcVersion}_${ofType}_${ofPatch}.jar`;
+  const safeName = filename.replace(/[^A-Za-z0-9._-]/g, '_');
+  const dest = path.join(baseDir, 'cache', 'optifine', safeName);
+  if (isJarFile(dest)) return dest;
+  let lastErr = null;
+  // 1) Официальный optifine.net: получаем ссылку с токеном на странице adloadx
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const adHtml = await httpText(`https://optifine.net/adloadx?f=${encodeURIComponent(filename)}`, 25000);
+      const m = adHtml.match(/downloadx\?f=[^"'<\s]+/);
+      if (!m) throw new Error('не найден токен загрузки');
+      const dlUrl = 'https://optifine.net/' + m[0].replace(/&amp;/g, '&');
+      log && log('Скачиваем OptiFine с optifine.net…');
+      await downloadOne(dlUrl, dest, { timeoutMs: 180000, tries: 2 });
+      if (isJarFile(dest)) return dest;
+      throw new Error('файл повреждён');
+    } catch (e) {
+      lastErr = e;
+      try { fs.unlinkSync(dest); } catch (_) {}
+      log && log('optifine.net: ' + (e.message || e));
+    }
+  }
+  // 2) Запасные зеркала BMCLAPI
+  const urls = [
+    `https://bmclapi2.bangbang93.com/optifine/${encodeURIComponent(mcVersion)}/${encodeURIComponent(ofType)}/${encodeURIComponent(ofPatch)}`,
+    `https://bmclapi.bangbang93.com/optifine/${encodeURIComponent(mcVersion)}/${encodeURIComponent(ofType)}/${encodeURIComponent(ofPatch)}`
+  ];
+  try {
+    log && log('Скачиваем OptiFine с зеркала…');
+    await downloadOne(urls, dest, { timeoutMs: 180000, tries: 4 });
+    if (isJarFile(dest)) return dest;
+    throw new Error('файл повреждён');
+  } catch (e) {
+    lastErr = e;
+    try { fs.unlinkSync(dest); } catch (_) {}
+  }
+  throw new Error(`Не удалось скачать OptiFine ${filename}: ${(lastErr && lastErr.message) || 'ошибка сети'}`);
 }
 
 const ASSET_HOSTS = [
@@ -448,13 +502,9 @@ async function installProfile({ mcVersion, loader = 'vanilla', loaderVersion, op
         const ofType = parts[0];
         const ofPatch = parts.slice(1).join('/');
         if (!ofType || !ofPatch) throw new Error('Некорректная версия OptiFine: ' + opt);
-        const safeName = `OptiFine_${mcVersion}_${ofType}_${ofPatch}.jar`.replace(/[^A-Za-z0-9._-]/g, '_');
-        const dest = path.join(baseDir, 'cache', 'optifine', safeName);
-        const url = `https://bmclapi2.bangbang93.com/optifine/${encodeURIComponent(mcVersion)}/${encodeURIComponent(ofType)}/${encodeURIComponent(ofPatch)}`;
-        emit('OptiFine', 11, safeName);
+        emit('OptiFine', 11, `OptiFine_${mcVersion}_${ofType}_${ofPatch}.jar`);
         say('Скачиваем OptiFine ' + ofType + ' ' + ofPatch + '…');
-        await downloadOne(url, dest, { timeoutMs: 180000, tries: 4 });
-        jar = dest;
+        jar = await downloadOptifineInstaller(baseDir, mcVersion, ofType, ofPatch, log);
       }
       if (!jar || !fs.existsSync(jar)) throw new Error('Файл установщика OptiFine не найден');
       emit('OptiFine', 12);

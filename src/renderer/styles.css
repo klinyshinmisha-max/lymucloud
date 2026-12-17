@@ -210,6 +210,7 @@ h1, h2, h3, p { margin: 0; }
 @keyframes modalIn { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
 .modal-sm { max-width: 480px; }
 .modal-lg { max-width: 1000px; }
+.modal-choose { max-width: 600px; padding: 24px 26px 22px; }
 .modal-addons { max-width: 1080px; padding: 24px 26px 22px; }
 .modal-settings { max-width: 620px; padding: 24px 28px 16px; }
 .modal-console { max-width: 880px; }
@@ -236,6 +237,22 @@ h1, h2, h3, p { margin: 0; }
 .seg-tab.active { background: rgba(255, 255, 255, .12); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12); }
 .seg-tab span { color: var(--dim); font-weight: 400; margin-left: 2px; }
 .seg-tab.active span { color: rgba(255, 255, 255, .55); }
+
+/* ---------- mods entry (main card) ---------- */
+.mods-entry {
+  display: flex; align-items: center; gap: 11px; width: 100%; margin-top: 12px;
+  padding: 10px 12px; border-radius: 13px; text-align: left;
+  background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .07);
+  transition: background .15s, box-shadow .15s;
+}
+.mods-entry:hover { background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.me-ic { width: 34px; height: 34px; flex: 0 0 34px; display: grid; place-items: center; border-radius: 10px; background: rgba(255, 255, 255, .06); color: rgba(255, 255, 255, .82); }
+.me-ic svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.me-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.me-tx b { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+.me-tx small { font-size: 11px; color: var(--dim); }
+.me-arrow { display: grid; place-items: center; color: rgba(255, 255, 255, .35); }
+.me-arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
 /* ---------- buttons / inputs ---------- */
 .btn-white-sm, .btn-white-wide {
@@ -305,11 +322,15 @@ select.input option { background: #17171c; color: #f4f4f6; }
 .ms-status.err { color: var(--red); }
 .ms-status.ok { color: var(--green); }
 
-/* ---------- versions modal ---------- */
-.ver-layout { display: grid; grid-template-columns: minmax(0, 1fr) 310px; gap: 18px; align-items: start; }
+/* ---------- choose version modal ---------- */
+.choose-search { width: 100%; flex: 1; }
+.choose-search input { height: 40px; }
 .ver-toolbar { display: flex; gap: 8px; margin-bottom: 10px; }
-.ver-toolbar .input { height: 38px; }
-.v-list { height: min(510px, calc(100vh - 278px)); min-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 4px; }
+.v-list { height: min(210px, calc(100vh - 440px)); min-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; padding-right: 4px; padding-bottom: 4px; margin-bottom: 12px; }
+.choose-install { display: flex; flex-direction: column; gap: 12px; padding-top: 13px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.choose-pick-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.choose-pick-label { flex: 0 0 auto; font-size: 10.5px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; color: rgba(255, 255, 255, .38); }
+.choose-pick-row .v-selected { margin-top: 0; font-size: 17px; }
 .v-row { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 10px; cursor: pointer; transition: background .12s; flex: 0 0 auto; }
 .v-row:hover { background: rgba(255, 255, 255, .045); }
 .v-row.active { background: rgba(255, 255, 255, .09); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); }
@@ -387,6 +408,7 @@ select.input option { background: #17171c; color: #f4f4f6; }
 .installed-item button { flex: 0 0 auto; height: 30px; padding: 0 11px; border-radius: 8px; background: rgba(248, 113, 113, .07); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .16); font-size: 11px; color: rgba(248, 113, 113, .9); transition: background .15s; }
 .installed-item button:hover { background: rgba(248, 113, 113, .17); }
 .installed-empty { padding: 34px 16px; text-align: center; font-size: 12.5px; color: var(--dim); }
+.addons-more { width: 100%; height: 38px; margin-top: 10px; }
 
 /* ---------- settings modal ---------- */
 .seg-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 8px; }
@@ -421,7 +443,12 @@ select.input option { background: #17171c; color: #f4f4f6; }
 .modal-console .modal-head { margin-bottom: 12px; }
 .console { margin: 0; padding: 14px 16px; height: min(430px, calc(100vh - 210px)); overflow-y: auto; border-radius: 13px; background: #09090c; box-shadow: inset 0 0 0 1px var(--line); font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 11.5px; line-height: 1.6; color: rgba(255, 255, 255, .68); white-space: pre-wrap; word-break: break-word; user-select: text; }
 .upd-version { margin: 10px 0 6px; font-size: 21px; font-weight: 680; letter-spacing: -.03em; color: #fff; }
-.upd-notes { margin-bottom: 14px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; line-height: 1.55; color: rgba(255, 255, 255, .62); white-space: pre-wrap; max-height: 190px; overflow-y: auto; }
+.upd-notes { margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, .035); box-shadow: inset 0 0 0 1px var(--line); font-size: 12.5px; line-height: 1.55; color: rgba(255, 255, 255, .62); white-space: pre-wrap; max-height: 190px; overflow-y: auto; }
+.upd-meta { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.upd-hash { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.upd-hash code { font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace; font-size: 10px; line-height: 1.45; color: rgba(255, 255, 255, .5); word-break: break-all; user-select: text; }
+.upd-meta .btn-ghost-sm { flex: 0 0 auto; white-space: nowrap; }
+.upd-source { margin: -4px 0 13px; font-size: 11px; color: var(--dim); }
 .upd-progress { margin: 4px 0 14px; }
 .modal-actions { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 18px; }
 
@@ -444,7 +471,7 @@ select.input option { background: #17171c; color: #f4f4f6; }
   .launch-card { padding: 22px 24px 21px; }
   .modal { max-height: calc(100vh - 32px); }
   .overlay { padding: 16px; }
-  .v-list { height: min(430px, calc(100vh - 250px)); min-height: 240px; }
+  .v-list { height: min(180px, calc(100vh - 460px)); min-height: 110px; }
   .addons-grid { max-height: min(400px, calc(100vh - 350px)); }
 }
 @media (prefers-reduced-motion: reduce) {

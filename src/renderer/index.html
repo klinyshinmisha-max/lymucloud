@@ -36,13 +36,6 @@
       <span class="brand-name">LymuCloud</span>
     </div>
     <div class="top-actions">
-      <button class="top-pill" id="btnAddons">
-        <svg viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
-        <span>Аддоны</span>
-      </button>
-      <button class="top-icon" id="btnConsole" title="Консоль" aria-label="Консоль">
-        <svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
-      </button>
       <button class="top-icon" id="btnSettings" title="Настройки" aria-label="Настройки">
         <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
       </button>
@@ -105,6 +98,11 @@
         <div class="lp-head"><span id="playProgStage">Подготовка…</span><span id="playProgPct"></span></div>
         <div class="lp-bar"><i id="playProgBar"></i></div>
       </div>
+      <button class="mods-entry" id="btnMods">
+        <span class="me-ic"><svg viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+        <span class="me-tx"><b>Моды и модпаки</b><small>Modrinth и CurseForge</small></span>
+        <span class="me-arrow"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
+      </button>
     </section>
   </main>
 </div>
@@ -144,50 +142,51 @@
   </div>
 </div>
 
-<!-- ============ VERSIONS ============ -->
+<!-- ============ CHOOSE VERSION ============ -->
 <div class="overlay hidden" id="ovVersions">
-  <div class="modal modal-lg">
+  <div class="modal modal-choose">
     <div class="modal-head">
-      <div class="mh-with-ic">
-        <span class="mh-ic"><svg viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>
-        <div><h2>Версии</h2><p>Все версии Minecraft и шесть загрузчиков — установка в один клик.</p></div>
+      <div>
+        <h2>Выберите версию</h2>
+        <p>Только стабильные релизы Minecraft. Выберите версию и загрузчик — установка в один клик.</p>
       </div>
       <button class="x-btn" data-close="ovVersions" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </div>
-    <div class="ver-layout">
-      <div class="ver-list-pane">
-        <div class="ver-toolbar">
-          <input class="input" id="vSearch" type="search" placeholder="Поиск версии…" autocomplete="off">
-          <button class="icon-ghost" id="vRefresh" title="Обновить список" aria-label="Обновить список"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
-        </div>
-        <div class="v-list" id="vList"><div class="empty-line">Загрузка версий…</div></div>
+    <div class="ver-toolbar">
+      <div class="search-field choose-search">
+        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+        <input id="vSearch" type="search" placeholder="Поиск версии…" autocomplete="off">
       </div>
-      <aside class="ver-side">
-        <span class="label">Установка</span>
-        <div class="v-selected" id="vSelected">Выберите версию</div>
-        <div class="field">
-          <label class="field-label">Загрузчик</label>
-          <div class="loader-grid" id="loaderGrid">
-            <button class="loader-item active" data-loader="vanilla">Vanilla</button>
-            <button class="loader-item" data-loader="fabric">Fabric</button>
-            <button class="loader-item" data-loader="forge">Forge</button>
-            <button class="loader-item" data-loader="neoforge">NeoForge</button>
-            <button class="loader-item" data-loader="quilt">Quilt</button>
-            <button class="loader-item" data-loader="optifine">OptiFine</button>
-          </div>
+      <button class="icon-ghost" id="vRefresh" title="Обновить список" aria-label="Обновить список"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg></button>
+    </div>
+    <div class="v-list" id="vList"><div class="empty-line">Загрузка версий…</div></div>
+    <div class="choose-install">
+      <div class="choose-pick-row">
+        <span class="choose-pick-label">Выбрано</span>
+        <span class="v-selected" id="vSelected">Выберите версию</span>
+      </div>
+      <div class="field">
+        <label class="field-label">Загрузчик</label>
+        <div class="loader-grid" id="loaderGrid">
+          <button class="loader-item active" data-loader="vanilla">Vanilla</button>
+          <button class="loader-item" data-loader="fabric">Fabric</button>
+          <button class="loader-item" data-loader="forge">Forge</button>
+          <button class="loader-item" data-loader="neoforge">NeoForge</button>
+          <button class="loader-item" data-loader="quilt">Quilt</button>
+          <button class="loader-item" data-loader="optifine">OptiFine</button>
         </div>
-        <div class="field" id="loaderVerField">
-          <label class="field-label" id="loaderVerLabel">Версия загрузчика</label>
-          <select class="input select" id="loaderVerSelect"></select>
-        </div>
-        <button class="btn-white-wide" id="installBtn">Установить</button>
-        <div class="prog-card hidden" id="installProgressCard">
-          <div class="prog-head"><span id="installStage">Подготовка…</span><span id="installPct">0%</span></div>
-          <div class="bar"><i id="installBar"></i></div>
-          <div class="install-file" id="installFile"></div>
-        </div>
-        <div class="install-log hidden" id="installLog"></div>
-      </aside>
+      </div>
+      <div class="field" id="loaderVerField">
+        <label class="field-label" id="loaderVerLabel">Версия загрузчика</label>
+        <select class="input select" id="loaderVerSelect"></select>
+      </div>
+      <button class="btn-white-wide" id="installBtn">Установить</button>
+      <div class="prog-card hidden" id="installProgressCard">
+        <div class="prog-head"><span id="installStage">Подготовка…</span><span id="installPct">0%</span></div>
+        <div class="bar"><i id="installBar"></i></div>
+        <div class="install-file" id="installFile"></div>
+      </div>
+      <div class="install-log hidden" id="installLog"></div>
     </div>
   </div>
 </div>
@@ -198,7 +197,7 @@
     <div class="addons-head">
       <div class="mh-with-ic">
         <span class="mh-ic"><svg viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
-        <div><h2>Аддоны</h2><p>Расширяйте возможности LymuCloud Launcher модами и модпаками</p></div>
+        <div><h2>Моды и модпаки</h2><p>Каталог Modrinth и CurseForge — установка в один клик</p></div>
       </div>
       <div class="addons-head-actions">
         <button class="pill-btn" id="addonByUrl"><svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span>По ссылке</span></button>
@@ -245,6 +244,7 @@
         <div class="addons-grid" id="modsGrid">
           <div class="empty-line">Нажмите «Найти» или выберите категорию, чтобы увидеть моды и сборки.</div>
         </div>
+        <button class="btn-ghost-sm addons-more hidden" id="addonsMore">Показать ещё</button>
       </div>
       <div id="addonsInstalledPane" class="hidden">
         <div class="installed-profile" id="installedProfileHint"></div>
@@ -260,10 +260,6 @@
     <div class="modal-head">
       <h2>Настройки</h2>
       <button class="x-btn" data-close="ovSettings" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-    </div>
-    <div class="seg-tabs seg-settings" id="settingsTabs">
-      <button class="seg-tab active" data-stab="game">Игра</button>
-      <button class="seg-tab" data-stab="window">Окно</button>
     </div>
     <div class="set-pane" id="setPaneGame">
       <div class="set-row">
@@ -304,38 +300,14 @@
         <small class="hint">0 — без ограничений. Помогает не забивать канал при скачивании ресурсов.</small>
       </div>
     </div>
-    <div class="set-pane hidden" id="setPaneWindow">
-      <div class="row-2">
-        <div class="set-block"><label>Ширина</label><input class="input" id="setWidth" type="number" min="320" max="7680"></div>
-        <div class="set-block"><label>Высота</label><input class="input" id="setHeight" type="number" min="240" max="4320"></div>
-      </div>
-      <div class="set-row">
-        <label>Полноэкранный режим</label>
-        <button class="toggle" id="setFullscreen" aria-pressed="false"><i></i></button>
-      </div>
-    </div>
     <div class="set-footer">
-      <button class="sf-version" id="checkUpdatesBtn" title="Проверить обновления">LymuCloud Launcher <span id="setVersion">v1.0.1</span></button>
+      <button class="sf-version" id="checkUpdatesBtn" title="Проверить обновления">LymuCloud Launcher <span id="setVersion">v1.0.3</span></button>
       <div class="sf-stats">
         <span class="sf-stat orange"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span id="statPlayed">0с</span></span>
         <span class="sf-stat green"><svg viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg><span id="statLaunch">—</span></span>
         <span class="sf-stat blue"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2"/></svg><span id="statRam">—</span></span>
       </div>
     </div>
-  </div>
-</div>
-
-<!-- ============ CONSOLE ============ -->
-<div class="overlay hidden" id="ovConsole">
-  <div class="modal modal-console">
-    <div class="modal-head">
-      <div><h2>Консоль</h2><p id="consoleStatus">Готов к запуску</p></div>
-      <div class="head-actions">
-        <button class="pill-btn" id="clearGameLog">Очистить</button>
-        <button class="x-btn" data-close="ovConsole" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-      </div>
-    </div>
-    <pre class="console" id="gameLog">Готов к запуску. Выберите версию и аккаунт.</pre>
   </div>
 </div>
 
@@ -369,6 +341,11 @@
     </div>
     <div class="upd-version" id="updVersion"></div>
     <div class="upd-notes" id="updNotes"></div>
+    <div class="upd-meta" id="updMeta">
+      <div class="upd-hash"><span class="label">SHA-256</span><code id="updSha">—</code></div>
+      <button class="btn-ghost-sm" id="updVt">Проверить на VirusTotal</button>
+    </div>
+    <div class="upd-source">Обновление загружается только с GitHub и проверяется по SHA-256</div>
     <div class="upd-progress hidden" id="updProgress">
       <div class="lp-head"><span id="updProgressText">Загрузка…</span><span id="updProgressPct">0%</span></div>
       <div class="lp-bar"><i id="updProgressBar"></i></div>

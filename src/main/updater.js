@@ -7,8 +7,9 @@ const { pipeline } = require('stream/promises');
 const { spawn } = require('child_process');
 const { app } = require('electron');
 
-const DEFAULT_UPDATE_URL = 'https://launcher.lymucloud.ru/updates.json';
-const DEFAULT_DOWNLOAD_URL = 'https://launcher.lymucloud.ru/download/LymuCloudLauncher-Setup.exe';
+const GITHUB_REPO = 'klinyshinmisha-max/lymucloud';
+const DEFAULT_UPDATE_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/updates.json`;
+const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_REPO}/releases/latest`;
 
 function updateUrl() {
   return process.env.LC_UPDATE_URL || DEFAULT_UPDATE_URL;
@@ -36,6 +37,17 @@ function compareVersions(a, b) {
   return 0;
 }
 
+function isGithubDownloadUrl(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
+    return host === 'github.com' || host === 'objects.githubusercontent.com' || host === 'release-assets.githubusercontent.com';
+  } catch (_) {
+    return false;
+  }
+}
+
 async function checkForUpdates() {
   const base = updateUrl();
   const url = base + (base.includes('?') ? '&' : '?') + 't=' + Date.now();
@@ -53,14 +65,22 @@ async function checkForUpdates() {
     if (!latest) throw new Error('В файле обновлений не указана версия');
     const current = app.getVersion();
     const available = compareVersions(latest, current) > 0;
-    let downloadUrl = String((data && data.url) || DEFAULT_DOWNLOAD_URL).trim();
-    if (!/^https?:\/\//i.test(downloadUrl)) downloadUrl = DEFAULT_DOWNLOAD_URL;
+    let downloadUrl = String((data && data.url) || '').trim();
+    if (!downloadUrl) downloadUrl = `${GITHUB_RELEASES_URL}/download/LymuCloudLauncher-Setup.exe`;
+    // Скачивание обновлений разрешено только с GitHub.
+    if (!process.env.LC_UPDATE_URL && !isGithubDownloadUrl(downloadUrl)) {
+      throw new Error('Обновления должны скачиваться только с GitHub');
+    }
+    if (!/^https?:\/\//i.test(downloadUrl)) throw new Error('Некорректная ссылка на обновление');
+    const sha256 = String((data && data.sha256) || '').trim().toLowerCase();
+    const virustotal = String((data && data.virustotal) || '').trim() || (sha256 ? `https://www.virustotal.com/gui/file/${sha256}` : '');
     return {
       available,
       currentVersion: current,
       version: latest,
       url: downloadUrl,
-      sha256: String((data && data.sha256) || '').trim().toLowerCase(),
+      sha256,
+      virustotal,
       notes: String((data && (data.notes || data.changelog)) || '').trim(),
       publishedAt: String((data && data.publishedAt) || '')
     };
@@ -93,7 +113,6 @@ async function downloadUpdate(info, onProgress) {
   const timer = setTimeout(() => ctrl.abort(), 15 * 60 * 1000);
   const report = (p) => { try { onProgress && onProgress(p); } catch (_) {} };
   try {
-    // Убираем старые скачанные установщики
     try {
       for (const f of fs.readdirSync(dir)) {
         if (f !== path.basename(dest) && f !== path.basename(tmp)) {
@@ -102,7 +121,7 @@ async function downloadUpdate(info, onProgress) {
       }
     } catch (_) {}
     const res = await fetch(info.url, {
-      headers: { 'User-Agent': userAgent() },
+      headers: { 'User-Agent': userAgent(), Accept: 'application/octet-stream' },
       signal: ctrl.signal,
       redirect: 'follow'
     });
@@ -128,11 +147,14 @@ async function downloadUpdate(info, onProgress) {
     await pipeline(Readable.fromWeb(res.body), meter, fs.createWriteStream(tmp));
     if (info.sha256) {
       const actual = hash.digest('hex').toLowerCase();
-      if (actual !== info.sha256) {
-        throw new Error('Скачанный файл повреждён (контрольная сумма не совпала)');
-      }
+      if (actual !== info.sha256) throw new Error('Скачанный файл повреждён (контрольная сумма не совпала)');
     }
     if (!fs.existsSync(tmp) || fs.statSync(tmp).size < 1024) throw new Error('Скачанный установщик пуст');
+    // Проверяем, что это действительно Windows PE-файл (MZ)
+    const fd = fs.openSync(tmp, 'r');
+    const magic = Buffer.alloc(2);
+    try { fs.readSync(fd, magic, 0, 2, 0); } finally { fs.closeSync(fd); }
+    if (magic[0] !== 0x4d || magic[1] !== 0x5a) throw new Error('Скачанный файл не является установщиком Windows');
     fs.renameSync(tmp, dest);
     pendingUpdate = { file: dest, version: info.version };
     report({ pct: 100, received, total: total || received });
@@ -154,19 +176,20 @@ function installUpdate() {
   const file = pendingUpdate.file;
   if (process.platform === 'win32') {
     const esc = file.replace(/'/g, "''");
-    const command = `Start-Sleep -Milliseconds 1800; Start-Process -FilePath '${esc}' -ArgumentList '/S'`;
-    const ps = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', command], {
+    // /S — тихая установка, --updated — режим обновления, --force-run — запустить новую версию после установки.
+    const command = `Start-Sleep -Milliseconds 2400; Start-Process -FilePath '${esc}' -ArgumentList '/S','--updated','--force-run'`;
+    const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', command], {
       detached: true,
       stdio: 'ignore',
       windowsHide: true
     });
     ps.unref();
   } else {
-    const p = spawn(file, ['/S'], { detached: true, stdio: 'ignore' });
+    const p = spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
     p.unref();
   }
   setTimeout(() => { try { app.quit(); } catch (_) {} }, 500);
   return true;
 }
 
-module.exports = { checkForUpdates, downloadUpdate, installUpdate, compareVersions };
+module.exports = { checkForUpdates, downloadUpdate, installUpdate, compareVersions, isGithubDownloadUrl };

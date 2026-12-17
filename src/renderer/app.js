@@ -6,7 +6,7 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const AIKAR_FLAGS = '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1';
 
 let S = null;
-let game = { status: 'idle', message: '', log: [], pid: null };
+let game = { status: 'idle', message: '', pid: null };
 let install = { installing: false, progress: { stage: '', pct: 0, name: '' }, log: [], lastOk: null };
 let versions = {
   loaded: false, query: '', items: [], latest: null,
@@ -15,7 +15,8 @@ let versions = {
 };
 let modsState = {
   tab: 'catalog', source: 'modrinth', type: 'mod', category: '', query: '', results: [],
-  searching: false, installingId: null, installed: [], meta: null,
+  searching: false, loadingMore: false, installingId: null, installed: [], meta: null,
+  offset: 0, limit: 40, hasMore: false, reqId: 0,
   statusText: '', statusKind: ''
 };
 let msAuth = { active: false, code: '', uri: 'https://microsoft.com/link', status: '', statusKind: '' };
@@ -120,7 +121,6 @@ function openModal(id) {
   if (id === 'ovAddons') {
     openAddonsModal();
   }
-  if (id === 'ovConsole') renderConsole();
 }
 function closeModal(id) {
   const ov = document.getElementById(id);
@@ -232,22 +232,10 @@ function renderMain() {
     ico.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
     prog.classList.add('hidden');
   }
-  const statusEl = $('#consoleStatus');
-  if (statusEl) {
-    statusEl.textContent = game.status === 'running' ? 'Игра запущена' : game.status === 'launching' ? (game.message || 'Запуск…') : game.status === 'error' ? (game.message || 'Ошибка') : 'Готов к запуску';
-  }
-}
-function renderConsole() {
-  const logEl = $('#gameLog');
-  if (!logEl) return;
-  const lines = game.log.slice(-600);
-  logEl.textContent = lines.length ? lines.join('\n') : 'Готов к запуску. Выберите версию и аккаунт.';
-  logEl.scrollTop = logEl.scrollHeight;
 }
 function renderAll() {
   if (!S) return;
   renderMain();
-  renderConsole();
   if (modalStack.includes('ovAccounts')) renderAccountsModal();
   if (modalStack.includes('ovVersions')) { renderVersionList(); renderVersionSide(); }
   if (modalStack.includes('ovAddons')) { renderModsGrid(); renderInstalled(); updateAddonCounts(); }
@@ -261,11 +249,9 @@ async function startPlay() {
   const acc = activeAccount();
   if (!acc) { openModal('ovAccounts'); return; }
   if (!prof) { openModal('ovVersions'); if (!versions.loaded && !versions.listLoading) loadVersions(); return; }
-  game.log = [];
   game.status = 'launching';
   game.message = 'Подготовка…';
   renderMain();
-  renderConsole();
   let res;
   try {
     res = await api.play({ profileId: prof.id, accountId: acc.id });
@@ -560,8 +546,16 @@ function renderAddonsStatus() {
 function updateAddonCounts() {
   const c1 = $('#addonCatalogCount');
   const c2 = $('#addonInstalledCount');
-  if (c1) c1.textContent = `(${modsState.results.length})`;
+  if (c1) c1.textContent = `(${modsState.results.length}${modsState.hasMore ? '+' : ''})`;
   if (c2) c2.textContent = `(${modsState.installed.length})`;
+}
+function renderAddonsMore() {
+  const btn = $('#addonsMore');
+  if (!btn) return;
+  const show = modsState.tab === 'catalog' && modsState.results.length > 0 && (modsState.hasMore || modsState.loadingMore);
+  btn.classList.toggle('hidden', !show);
+  btn.disabled = modsState.loadingMore || modsState.searching;
+  btn.textContent = modsState.loadingMore ? 'Загружаем…' : 'Показать ещё';
 }
 function openAddonsModal() {
   syncAddonControls();
@@ -594,6 +588,7 @@ function renderModsGrid() {
   const grid = $('#modsGrid');
   if (!grid) return;
   updateAddonCounts();
+  renderAddonsMore();
   if (modsState.searching) {
     grid.innerHTML = '<div class="empty-line">Ищем в каталоге…</div>';
     return;
@@ -629,30 +624,66 @@ function renderModsGrid() {
     </article>`;
   }).join('');
 }
-async function runModsSearch() {
+function addonKey(m) {
+  return String((m && m.source) || modsState.source) + ':' + String((m && m.id) || '');
+}
+async function fetchModsPage(offset, append) {
+  if (append && (modsState.loadingMore || modsState.searching)) return;
   const input = $('#modsQuery');
-  if (input) modsState.query = input.value.trim();
-  modsState.searching = true;
-  renderModsGrid();
+  if (input && !append) modsState.query = input.value.trim();
+  const reqId = append ? modsState.reqId : ++modsState.reqId;
+  if (append) {
+    modsState.loadingMore = true;
+    renderAddonsMore();
+  } else {
+    modsState.searching = true;
+    modsState.loadingMore = false;
+    modsState.results = [];
+    modsState.offset = 0;
+    modsState.hasMore = false;
+    setAddonStatus('', '');
+    renderModsGrid();
+  }
   let res;
   try {
     res = await api.searchMods({
       source: modsState.source,
       type: modsState.type,
       query: modsState.query,
-      category: modsState.type === 'modpack' ? '' : modsState.category
+      category: modsState.type === 'modpack' ? '' : modsState.category,
+      offset,
+      limit: modsState.limit
     });
   } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  if (reqId !== modsState.reqId) return;
   modsState.searching = false;
+  modsState.loadingMore = false;
   if (res.ok) {
-    modsState.results = res.data || [];
+    const items = Array.isArray(res.data) ? res.data : [];
+    if (append) {
+      const seen = new Set(modsState.results.map(addonKey));
+      const added = items.filter((m) => !seen.has(addonKey(m)));
+      modsState.results = modsState.results.concat(added);
+    } else {
+      modsState.results = items;
+    }
     modsState.meta = res.meta || null;
+    modsState.offset = offset + items.length;
+    modsState.hasMore = items.length >= modsState.limit;
   } else {
-    modsState.results = [];
+    if (!append) modsState.results = [];
+    modsState.hasMore = false;
     setAddonStatus('Ошибка поиска: ' + res.error, 'err');
     toast('Ошибка поиска: ' + res.error, 'err', 6000);
   }
   renderModsGrid();
+}
+async function runModsSearch() {
+  return fetchModsPage(0, false);
+}
+async function loadMoreMods() {
+  if (!modsState.hasMore || modsState.searching || modsState.loadingMore) return;
+  return fetchModsPage(modsState.offset, true);
 }
 async function refreshInstalled() {
   if (!S) return;
@@ -794,9 +825,6 @@ function renderSettings() {
   const speed = Math.max(0, Number(st.speedLimitKb) || 0);
   $('#setSpeedLimit').value = String(speed);
   $('#speedHint').textContent = speed > 0 ? speed + ' КБ/с' : 'Без лимита';
-  $('#setWidth').value = st.width || 854;
-  $('#setHeight').value = st.height || 480;
-  setToggle($('#setFullscreen'), !!st.fullscreen);
   updateFooterStats(S.stats || { version: S.version, memMb: 0, totalPlayMs: 0, lastLaunchMs: 0 });
 }
 async function saveSettingsPatch(patch) {
@@ -835,6 +863,19 @@ function showUpdateModal(info) {
   $('#updSubtitle').textContent = `Вышла новая версия — у вас установлена v${info.currentVersion}`;
   $('#updVersion').textContent = 'Версия ' + info.version;
   $('#updNotes').textContent = info.notes || 'Улучшения стабильности, производительности и исправления ошибок.';
+  const sha = String(info.sha256 || '').trim().toLowerCase();
+  const vt = String(info.virustotal || (sha ? 'https://www.virustotal.com/gui/file/' + sha : '')).trim();
+  const meta = $('#updMeta');
+  if (meta) {
+    const shaEl = $('#updSha');
+    const vtBtn = $('#updVt');
+    if (shaEl) { shaEl.textContent = sha || '—'; shaEl.title = sha || ''; }
+    if (vtBtn) {
+      vtBtn.classList.toggle('hidden', !vt);
+      vtBtn.disabled = !vt;
+    }
+    meta.classList.toggle('hidden', !sha && !vt);
+  }
   $('#updProgress').classList.add('hidden');
   $('#updProgressBar').style.width = '0%';
   $('#updProgressPct').textContent = '0%';
@@ -924,8 +965,6 @@ function bind() {
   $('#winClose').addEventListener('click', () => api.close());
 
   // topbar
-  $('#btnAddons').addEventListener('click', () => openModal('ovAddons'));
-  $('#btnConsole').addEventListener('click', () => openModal('ovConsole'));
   $('#btnSettings').addEventListener('click', () => openModal('ovSettings'));
 
   // main launch card
@@ -979,6 +1018,7 @@ function bind() {
     toast('Версия удалена');
   });
   $('#playBtn').addEventListener('click', startPlay);
+  $('#btnMods').addEventListener('click', () => openModal('ovAddons'));
 
   // modal common close
   document.addEventListener('click', (e) => {
@@ -1123,6 +1163,7 @@ function bind() {
   $('#modsRefreshBtn').addEventListener('click', () => {
     if (modsState.tab === 'installed') refreshInstalled(); else runModsSearch();
   });
+  $('#addonsMore').addEventListener('click', loadMoreMods);
   $('#modsGrid').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-install]');
     if (!b) return;
@@ -1157,14 +1198,6 @@ function bind() {
   });
 
   // settings
-  $('#settingsTabs').addEventListener('click', (e) => {
-    const b = e.target.closest('.seg-tab');
-    if (!b) return;
-    const tab = b.dataset.stab;
-    $$('#settingsTabs .seg-tab').forEach((x) => x.classList.toggle('active', x === b));
-    $('#setPaneGame').classList.toggle('hidden', tab !== 'game');
-    $('#setPaneWindow').classList.toggle('hidden', tab !== 'window');
-  });
   $('#setAutoMemory').addEventListener('click', async () => {
     const st = S.config.settings;
     if (st.autoMemory !== false) {
@@ -1196,18 +1229,18 @@ function bind() {
   });
   $('#setAfterLaunch').addEventListener('change', (e) => saveSettingsPatch({ afterLaunch: e.target.value }));
   $('#setSpeedLimit').addEventListener('change', (e) => saveSettingsPatch({ speedLimitKb: Math.max(0, Number(e.target.value) || 0) }));
-  $('#setWidth').addEventListener('change', (e) => saveSettingsPatch({ width: Number(e.target.value) || 854 }));
-  $('#setHeight').addEventListener('change', (e) => saveSettingsPatch({ height: Number(e.target.value) || 480 }));
-  $('#setFullscreen').addEventListener('click', () => saveSettingsPatch({ fullscreen: !S.config.settings.fullscreen }));
   $('#checkUpdatesBtn').addEventListener('click', () => checkUpdates(false));
-
-  // console
-  $('#clearGameLog').addEventListener('click', () => { game.log = []; renderConsole(); });
 
   // update modal
   $('#updLater').addEventListener('click', () => { if (updateDownloading) return; updateDismissed = true; closeModal('ovUpdate'); });
   $('#updClose').addEventListener('click', () => { if (updateDownloading) return; updateDismissed = true; closeModal('ovUpdate'); });
   $('#updInstall').addEventListener('click', startUpdateDownload);
+  $('#updVt').addEventListener('click', () => {
+    if (!updateInfo) return;
+    const sha = String(updateInfo.sha256 || '').trim().toLowerCase();
+    const url = String(updateInfo.virustotal || (sha ? 'https://www.virustotal.com/gui/file/' + sha : '')).trim();
+    if (/^https:\/\//i.test(url)) api.openExternal(url);
+  });
 }
 
 /* ============================================================
@@ -1224,14 +1257,6 @@ function setupListeners() {
     install.log.push(String(ev.text));
     if (install.log.length > 300) install.log = install.log.slice(-300);
     if (install.installing) updateInstallUI();
-  });
-  api.onGameLog((ev) => {
-    if (!ev || ev.text == null) return;
-    const text = String(ev.text).replace(/\r/g, '');
-    const parts = text.split('\n').filter((l) => l.length);
-    for (const l of parts) game.log.push(l);
-    if (game.log.length > 1000) game.log = game.log.slice(-1000);
-    renderConsole();
   });
   api.onGameState((st) => {
     if (!st) return;

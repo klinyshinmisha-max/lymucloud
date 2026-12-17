@@ -4,10 +4,12 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 
-// Меньше памяти: без лишнего spare-renderer процесса и с ограниченным V8 heap.
+// Меньше памяти: без GPU-композитинга, spare-renderer процесса и с ограниченным V8 heap.
 if (process.platform === 'win32' || process.platform === 'linux') {
-  app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,Translate,BackForwardCache');
-  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=192');
+  app.disableHardwareAcceleration();
+  app.commandLine.appendSwitch('in-process-gpu');
+  app.commandLine.appendSwitch('disable-features', 'SpareRendererForSitePerProcess,Translate,BackForwardCache,MediaRouter,OptimizationHints,CalculateNativeWinOcclusion');
+  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=96 --max-semi-space-size=4');
 }
 const store = require('./store');
 const minecraft = require('./minecraft');
@@ -280,7 +282,8 @@ async function handlePlay({ profileId, accountId } = {}) {
     javaPath,
     gameProfile: { name: account.name, id: account.uuid },
     accessToken: account.accessToken,
-    userType: account.type === 'microsoft' ? 'msa' : 'legacy',
+    // Для офлайн-аккаунтов 'mojang' (а не 'legacy'), иначе modern Minecraft блокирует кнопку Мультиплеер.
+    userType: account.type === 'microsoft' ? 'msa' : 'mojang',
     launcherName: 'LymuCloud Launcher',
     launcherBrand: 'LymuCloud',
     gameName: 'Minecraft',
@@ -481,7 +484,9 @@ function setupIpc() {
         type: (params && params.type) || 'mod',
         mcVersion,
         loader,
-        category: (params && params.category) || ''
+        category: (params && params.category) || '',
+        offset: Math.max(0, Number(params && params.offset) || 0),
+        limit: Math.max(1, Math.min(100, Number(params && params.limit) || 40))
       };
       const list = params.source === 'curseforge'
         ? await mods.searchCurseForge(q)

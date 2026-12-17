@@ -116,7 +116,7 @@ function extractOverrides(zip, prefix, destDir, log) {
   if (count) log && log(`Распаковано файлов из сборки: ${count}`);
 }
 
-function searchModrinth({ query, type = 'mod', mcVersion, loader, category }) {
+function searchModrinth({ query, type = 'mod', mcVersion, loader, category, offset = 0, limit = 40 }) {
   const isPack = type === 'modpack';
   const facets = [[`project_type:${type}`]];
   // Модпаки создают собственный профиль, поэтому их поиск не зависит от активного профиля.
@@ -124,7 +124,9 @@ function searchModrinth({ query, type = 'mod', mcVersion, loader, category }) {
   const l = mrLoader(loader);
   if (!isPack && l && mcVersion) facets.push([`categories:${l}`]);
   if (category && !isPack) facets.push([`categories:${category}`]);
-  const url = `${MR}/search?query=${encodeURIComponent(query || '')}&limit=20&index=relevance&facets=${encodeURIComponent(JSON.stringify(facets))}`;
+  const lim = Math.max(1, Math.min(100, Number(limit) || 40));
+  const off = Math.max(0, Number(offset) || 0);
+  const url = `${MR}/search?query=${encodeURIComponent(query || '')}&limit=${lim}&offset=${off}&index=relevance&facets=${encodeURIComponent(JSON.stringify(facets))}`;
   return fetchJson(url).then((data) => (data.hits || []).map((h) => ({
     source: 'modrinth',
     id: h.project_id,
@@ -138,17 +140,19 @@ function searchModrinth({ query, type = 'mod', mcVersion, loader, category }) {
   })));
 }
 
-function searchCurseForge({ query, type = 'mod', mcVersion, loader }) {
+function searchCurseForge({ query, type = 'mod', mcVersion, loader, offset = 0, limit = 40 }) {
   const isPack = type === 'modpack';
   const classId = isPack ? 4471 : 6;
+  const lim = Math.max(1, Math.min(50, Number(limit) || 40));
+  const off = Math.max(0, Number(offset) || 0);
   const params = new URLSearchParams({
     gameId: '432',
     classId: String(classId),
     searchFilter: query || '',
     sortField: '2',
     sortOrder: 'desc',
-    pageSize: '20',
-    index: '0'
+    pageSize: String(lim),
+    index: String(off)
   });
   if (!isPack && mcVersion) {
     params.set('gameVersion', mcVersion);
