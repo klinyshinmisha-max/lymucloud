@@ -1,0 +1,23 @@
+{
+  "name": "lymucloud-launcher",
+  "productName": "LymuCloud Launcher",
+  "version": "1.0.0",
+  "description": "LymuCloud Launcher — быстрый, лёгкий и понятный лаунчер Minecraft",
+  "main": "src/main/main.js",
+  "author": "LymuCloud",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "postinstall": "node node_modules/electron/install.js"
+  },
+  "dependencies": {
+    "@xmcl/core": "2.15.1",
+    "@xmcl/installer": "6.1.2",
+    "@xmcl/user": "4.4.2",
+    "adm-zip": "^0.5.16"
+  },
+  "devDependencies": {
+    "electron": "45.7.0"
+  }
+}

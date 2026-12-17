@@ -1,0 +1,27 @@
+# зависимости и сборка
+node_modules/
+dist/
+out/
+build/
+release/
+*.asar
+
+# логи и временные файлы
+*.log
+npm-debug.log*
+*.tmp
+*.part
+.DS_Store
+Thumbs.db
+
+# локальные данные и секреты
+.env
+.env.*
+config.json
+launcher-data/
+*.db
+*.sqlite
+*.pem
+*.key
+*.p12
+*.pfx

@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none'; font-src 'self';">
+  <title>LymuCloud Launcher</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="tb-brand">
+      <img src="assets/logo.png" width="20" height="20" alt="">
+      <span>LymuCloud <i>Launcher</i></span>
+    </div>
+    <div class="tb-drag"></div>
+    <div class="tb-controls">
+      <button class="tb-btn" id="winMin" title="Свернуть" aria-label="Свернуть">
+        <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+      </button>
+      <button class="tb-btn" id="winMax" title="Развернуть" aria-label="Развернуть">
+        <svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+      </button>
+      <button class="tb-btn tb-close" id="winClose" title="Закрыть" aria-label="Закрыть">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="shell">
+    <aside class="sidebar">
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-page="play">
+          <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>Играть</span>
+        </button>
+        <button class="nav-item" data-page="versions">
+          <svg viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+          <span>Версии</span>
+        </button>
+        <button class="nav-item" data-page="mods">
+          <svg viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span>Моды</span>
+        </button>
+        <button class="nav-item" data-page="accounts">
+          <svg viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>Аккаунты</span>
+        </button>
+        <button class="nav-item" data-page="settings">
+          <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Настройки</span>
+        </button>
+      </nav>
+
+      <div class="side-bottom">
+        <button class="side-acc" id="sideAcc" data-goto="accounts">
+          <span class="side-ava" id="sideAva">?</span>
+          <span class="side-acc-tx">
+            <b id="sideAccName">Нет аккаунта</b>
+            <small id="sideAccType">Добавьте аккаунт</small>
+          </span>
+        </button>
+        <div class="side-ver" id="sideVer">LymuCloud Launcher</div>
+      </div>
+    </aside>
+
+    <main class="main" id="main">
+      <!-- ============ PLAY ============ -->
+      <section class="page active" id="page-play">
+        <div class="page-head">
+          <div>
+            <h1>Играть</h1>
+            <p>Запуск Minecraft — быстро и без лишних действий.</p>
+          </div>
+        </div>
+
+        <div class="card play-card" id="playCard">
+          <div class="play-left">
+            <span class="label">Активный профиль</span>
+            <div class="play-title" id="playProfileName">Профиль не выбран</div>
+            <div class="chips" id="playChips"></div>
+            <div class="play-acc" id="playAccount">Аккаунт не выбран</div>
+          </div>
+          <div class="play-right">
+            <button class="btn btn-white btn-play" id="playBtn">
+              <svg viewBox="0 0 24 24" class="fill"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+              <span id="playBtnText">Играть</span>
+            </button>
+            <div class="play-links">
+              <button class="link-btn" id="openGameDir">Папка игры</button>
+              <button class="link-btn" id="gotoVersions">Сменить версию</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card prog-card hidden" id="playProgressCard">
+          <div class="prog-head">
+            <span id="playProgStage">Подготовка…</span>
+            <span id="playProgPct">0%</span>
+          </div>
+          <div class="bar"><i id="playProgBar"></i></div>
+        </div>
+
+        <div class="card console-card">
+          <div class="console-head">
+            <span class="label">Консоль</span>
+            <div class="console-acts">
+              <button class="mini-btn" id="clearGameLog">Очистить</button>
+            </div>
+          </div>
+          <pre class="console" id="gameLog">Готов к запуску. Выберите версию и аккаунт.</pre>
+        </div>
+
+        <div class="section-head">
+          <h2>Установленные версии</h2>
+          <button class="btn btn-ghost btn-sm" id="addVersionBtn">+ Добавить версию</button>
+        </div>
+        <div class="profiles" id="profilesList"></div>
+      </section>
+
+      <!-- ============ VERSIONS ============ -->
+      <section class="page" id="page-versions">
+        <div class="page-head">
+          <div>
+            <h1>Версии</h1>
+            <p>Все релизы и снапшоты Minecraft, шесть загрузчиков — установка в один клик.</p>
+          </div>
+        </div>
+
+        <div class="versions-layout">
+          <div class="card v-list-card">
+            <div class="v-toolbar">
+              <div class="seg" id="vTypeSeg">
+                <button class="seg-item active" data-vtype="all">Все</button>
+                <button class="seg-item" data-vtype="release">Релизы</button>
+                <button class="seg-item" data-vtype="snapshot">Снапшоты</button>
+                <button class="seg-item" data-vtype="old">Старые</button>
+              </div>
+              <input class="input v-search" id="vSearch" type="search" placeholder="Поиск версии…" autocomplete="off">
+            </div>
+            <div class="v-list" id="vList">
+              <div class="empty-line">Загрузка версий…</div>
+            </div>
+          </div>
+
+          <div class="card v-side">
+            <span class="label">Установка</span>
+            <div class="v-selected" id="vSelected">Выберите версию</div>
+            <div class="field">
+              <label class="field-label">Загрузчик</label>
+              <div class="loader-grid" id="loaderGrid">
+                <button class="loader-item active" data-loader="vanilla">Vanilla</button>
+                <button class="loader-item" data-loader="fabric">Fabric</button>
+                <button class="loader-item" data-loader="forge">Forge</button>
+                <button class="loader-item" data-loader="neoforge">NeoForge</button>
+                <button class="loader-item" data-loader="quilt">Quilt</button>
+                <button class="loader-item" data-loader="optifine">OptiFine</button>
+              </div>
+            </div>
+            <div class="field" id="loaderVerField">
+              <label class="field-label" id="loaderVerLabel">Версия загрузчика</label>
+              <select class="input select" id="loaderVerSelect"></select>
+            </div>
+            <div class="field hidden" id="optifineField">
+              <label class="field-label">Установщик OptiFine (.jar)</label>
+              <div class="row">
+                <input class="input" id="optifinePath" readonly placeholder="Файл не выбран">
+                <button class="btn btn-ghost btn-sm" id="optifinePick">Выбрать</button>
+              </div>
+              <small class="hint">Скачайте OptiFine_&lt;версия&gt;_HD_U_*.jar с optifine.net и выберите его здесь.</small>
+            </div>
+            <button class="btn btn-white btn-wide" id="installBtn">Установить</button>
+
+            <div class="prog-card hidden" id="installProgressCard">
+              <div class="prog-head">
+                <span id="installStage">Подготовка…</span>
+                <span id="installPct">0%</span>
+              </div>
+              <div class="bar"><i id="installBar"></i></div>
+              <div class="install-file" id="installFile"></div>
+            </div>
+            <div class="install-log hidden" id="installLog"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ============ MODS ============ -->
+      <section class="page" id="page-mods">
+        <div class="page-head">
+          <div>
+            <h1>Моды и модпаки</h1>
+            <p id="modsContext">Установка в активный профиль.</p>
+          </div>
+        </div>
+
+        <div class="card mods-toolbar">
+          <div class="seg" id="modsSourceSeg">
+            <button class="seg-item active" data-source="modrinth">
+              <img src="assets/modrinth.svg" width="15" height="15" alt=""> Modrinth
+            </button>
+            <button class="seg-item" data-source="curseforge">
+              <img src="assets/curseforge.svg" width="15" height="15" alt=""> CurseForge
+            </button>
+          </div>
+          <div class="seg" id="modsTypeSeg">
+            <button class="seg-item active" data-mtype="mod">Моды</button>
+            <button class="seg-item" data-mtype="modpack">Модпаки</button>
+          </div>
+          <div class="mods-search">
+            <input class="input" id="modsQuery" type="search" placeholder="Название мода или сборки…" autocomplete="off">
+            <button class="btn btn-white btn-sm" id="modsSearchBtn">Найти</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="modsInstallFile" title="Установить .mrpack или сборку CurseForge (.zip)">Файл сборки…</button>
+        </div>
+
+        <div class="mods-layout">
+          <div>
+            <div class="mods-grid" id="modsGrid">
+              <div class="empty-line">Нажмите «Найти», чтобы увидеть моды и сборки.</div>
+            </div>
+          </div>
+          <aside class="mods-side">
+            <div class="card mods-log-card">
+              <span class="label">Лог установки</span>
+              <div class="install-log" id="modsLog">Здесь появится ход установки.</div>
+            </div>
+            <div class="card mods-installed-card">
+              <div class="installed-head">
+                <span class="label">Моды профиля</span>
+                <span class="pill" id="modsInstalledCount">0</span>
+              </div>
+              <div class="installed-list" id="modsInstalled"></div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ============ ACCOUNTS ============ -->
+      <section class="page" id="page-accounts">
+        <div class="page-head">
+          <div>
+            <h1>Аккаунты</h1>
+            <p>Microsoft, LymuCloud или локальный профиль — переключайтесь без перезапуска.</p>
+          </div>
+        </div>
+
+        <div class="card active-acc-card">
+          <span class="label">Активный аккаунт</span>
+          <div class="active-acc-row" id="activeAccRow"></div>
+        </div>
+
+        <div class="acc-grid">
+          <div class="card acc-card">
+            <div class="acc-head">
+              <span class="icon-tile"><svg viewBox="0 0 24 24"><rect x="2" y="2" width="9" height="9" rx="1"/><rect x="13" y="2" width="9" height="9" rx="1"/><rect x="2" y="13" width="9" height="9" rx="1"/><rect x="13" y="13" width="9" height="9" rx="1"/></svg></span>
+              <h3>Microsoft</h3>
+            </div>
+            <p>Вход через OAuth Microsoft (device code). Скины, плащи и доступ к лицензионным серверам.</p>
+            <div class="field">
+              <label class="field-label">Azure Client ID</label>
+              <input class="input" id="msClientId" type="text" placeholder="Application (client) ID" autocomplete="off">
+              <small class="hint">Нужен для входа Microsoft: приложение Azure → Redirect URI не требуется, включите «Allow public client flows».</small>
+            </div>
+            <div id="msBox" class="ms-box hidden">
+              <div class="ms-code-row"><span class="label">Код</span><b id="msCode">—</b></div>
+              <button class="btn btn-ghost btn-sm" id="msOpenLink">Открыть microsoft.com/link</button>
+              <div class="ms-status" id="msStatus">Ожидаем подтверждение…</div>
+            </div>
+            <button class="btn btn-white btn-sm" id="msStart">Войти через Microsoft</button>
+          </div>
+
+          <div class="card acc-card">
+            <div class="acc-head">
+              <span class="icon-tile"><img src="assets/logo.png" width="20" height="20" alt=""></span>
+              <h3>LymuCloud</h3>
+            </div>
+            <p>Тот же аккаунт, что на сайте lymucloud.ru. Быстрый вход и синхронизация с сервисами LymuCloud.</p>
+            <div class="field">
+              <label class="field-label">Email</label>
+              <input class="input" id="lmuEmail" type="email" placeholder="you@example.com" autocomplete="off">
+            </div>
+            <div class="field">
+              <label class="field-label">Пароль</label>
+              <input class="input" id="lmuPassword" type="password" placeholder="Пароль аккаунта LymuCloud" autocomplete="off">
+            </div>
+            <button class="btn btn-white btn-sm" id="lmuLogin">Войти</button>
+          </div>
+
+          <div class="card acc-card">
+            <div class="acc-head">
+              <span class="icon-tile"><svg viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></span>
+              <h3>Локальный профиль</h3>
+            </div>
+            <p>Свой ник без интернета — для одиночной игры и серверов без лицензии.</p>
+            <div class="field">
+              <label class="field-label">Никнейм</label>
+              <input class="input" id="offlineNick" type="text" maxlength="16" placeholder="Player" autocomplete="off">
+            </div>
+            <button class="btn btn-white btn-sm" id="offlineAdd">Добавить профиль</button>
+          </div>
+        </div>
+
+        <div class="section-head">
+          <h2>Сохранённые аккаунты</h2>
+        </div>
+        <div class="acc-list" id="accList"></div>
+      </section>
+
+      <!-- ============ SETTINGS ============ -->
+      <section class="page" id="page-settings">
+        <div class="page-head">
+          <div>
+            <h1>Настройки</h1>
+            <p>Память, Java, папка игры и параметры запуска.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <div class="card set-card">
+            <span class="label">Память</span>
+            <div class="field">
+              <div class="row-between"><label class="field-label">Минимум (МБ)</label><input class="input input-num" id="setMinRam" type="number" min="256" max="65536" step="128"></div>
+              <input class="range" id="setMinRamRange" type="range" min="256" max="16384" step="128">
+            </div>
+            <div class="field">
+              <div class="row-between"><label class="field-label">Максимум (МБ)</label><input class="input input-num" id="setMaxRam" type="number" min="512" max="65536" step="256"></div>
+              <input class="range" id="setMaxRamRange" type="range" min="512" max="32768" step="256">
+            </div>
+            <small class="hint">Рекомендуем 4096–8192 МБ для сборок с модами.</small>
+          </div>
+
+          <div class="card set-card">
+            <span class="label">Java</span>
+            <div class="field">
+              <label class="field-label">Путь к java (пусто — скачать автоматически)</label>
+              <div class="row">
+                <input class="input" id="setJavaPath" readonly placeholder="Автоматически (Temurin JRE)">
+                <button class="btn btn-ghost btn-sm" id="setJavaPick">Выбрать</button>
+                <button class="btn btn-ghost btn-sm" id="setJavaClear">Авто</button>
+              </div>
+              <small class="hint">Для каждой версии лаунчер сам подберёт и скачает нужную Java (8, 17, 21, 25 и т.д.).</small>
+            </div>
+          </div>
+
+          <div class="card set-card">
+            <span class="label">Папка игры</span>
+            <div class="field">
+              <div class="row">
+                <input class="input" id="setGameDir" readonly placeholder="По умолчанию">
+                <button class="btn btn-ghost btn-sm" id="setGameDirPick">Выбрать</button>
+                <button class="btn btn-ghost btn-sm" id="setGameDirClear">Сброс</button>
+              </div>
+              <small class="hint" id="setDataDir"></small>
+            </div>
+          </div>
+
+          <div class="card set-card">
+            <span class="label">Окно игры</span>
+            <div class="row-3">
+              <div class="field"><label class="field-label">Ширина</label><input class="input" id="setWidth" type="number" min="320" max="7680"></div>
+              <div class="field"><label class="field-label">Высота</label><input class="input" id="setHeight" type="number" min="240" max="4320"></div>
+              <label class="check"><input type="checkbox" id="setFullscreen"><span>Полный экран</span></label>
+            </div>
+          </div>
+
+          <div class="card set-card set-wide">
+            <span class="label">Аргументы JVM</span>
+            <div class="field">
+              <textarea class="input textarea" id="setJvmArgs" rows="3" spellcheck="false"></textarea>
+            </div>
+            <label class="check"><input type="checkbox" id="setCloseOnLaunch"><span>Сворачивать лаунчер при запуске игры</span></label>
+          </div>
+        </div>
+
+        <div class="settings-foot">
+          <button class="btn btn-white" id="saveSettings">Сохранить настройки</button>
+          <span class="hint" id="settingsNote"></span>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="toasts" id="toasts"></div>
+<script src="app.js"></script>
+</body>
+</html>
