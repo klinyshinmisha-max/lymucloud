@@ -3,21 +3,28 @@
 const api = window.launcher;
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+const AIKAR_FLAGS = '-XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1';
 
 let S = null;
-let page = 'play';
 let game = { status: 'idle', message: '', log: [], pid: null };
 let install = { installing: false, progress: { stage: '', pct: 0, name: '' }, log: [], lastOk: null };
 let versions = {
-  loaded: false, type: 'all', query: '', items: [], latest: null,
+  loaded: false, query: '', items: [], latest: null,
   selected: null, loader: 'vanilla', loaders: [], loaderVersion: '',
   loadingLoaders: false, loadersCache: {}, optifinePath: '', listLoading: false, reqId: 0
 };
 let modsState = {
-  loaded: false, source: 'modrinth', type: 'mod', query: '', results: [],
-  searching: false, installingId: null, log: [], installed: [], meta: null
+  tab: 'catalog', source: 'modrinth', type: 'mod', category: '', query: '', results: [],
+  searching: false, installingId: null, installed: [], meta: null,
+  statusText: '', statusKind: ''
 };
 let msAuth = { active: false, code: '', uri: 'https://microsoft.com/link', status: '', statusKind: '' };
+let modalStack = [];
+let statsTimer = null;
+let updateInfo = null;
+let updateDismissed = false;
+let updateDownloading = false;
+let updateReady = false;
 
 function esc(v) {
   return String(v == null ? '' : v)
@@ -35,6 +42,20 @@ function fmtDate(iso) {
     return d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' });
   } catch (_) { return String(iso).slice(0, 10); }
 }
+function fmtBytes(n) {
+  const b = Number(n) || 0;
+  if (b < 1024) return b + ' Б';
+  if (b < 1048576) return (b / 1024).toFixed(0) + ' КБ';
+  return (b / 1048576).toFixed(1) + ' МБ';
+}
+function fmtShortTime(ms) {
+  const total = Math.floor(Math.max(0, Number(ms) || 0) / 1000);
+  if (total < 60) return total + 'с';
+  const m = Math.floor(total / 60);
+  if (m < 60) return m + 'м ' + (total % 60) + 'с';
+  const h = Math.floor(m / 60);
+  return h + 'ч ' + (m % 60) + 'м';
+}
 function typeLabel(t) {
   switch (t) {
     case 'release': return 'Релиз';
@@ -49,8 +70,15 @@ function loaderLabel(id) {
 }
 function acctTypeLabel(t) {
   if (t === 'microsoft') return 'Microsoft';
-  if (t === 'lymucloud') return 'LymuCloud';
-  return 'Локальный профиль';
+  return 'Офлайн';
+}
+function plural(n, one, few, many) {
+  const abs = Math.abs(n) % 100;
+  const last = abs % 10;
+  if (abs > 10 && abs < 20) return many;
+  if (last > 1 && last < 5) return few;
+  if (last === 1) return one;
+  return many;
 }
 function activeProfile() {
   if (!S) return null;
@@ -60,7 +88,6 @@ function activeAccount() {
   if (!S) return null;
   return S.config.accounts.find((a) => a.id === S.config.activeAccountId) || null;
 }
-
 function toast(msg, kind = 'info', ms = 3800) {
   const box = $('#toasts');
   const el = document.createElement('div');
@@ -76,221 +103,308 @@ function toast(msg, kind = 'info', ms = 3800) {
 }
 
 /* ============================================================
-   NAVIGATION
+   MODALS
    ============================================================ */
-function showPage(next) {
-  page = next;
-  $$('#nav .nav-item').forEach((b) => b.classList.toggle('active', b.dataset.page === next));
-  $$('.page').forEach((p) => p.classList.toggle('active', p.id === 'page-' + next));
-  const main = $('#main');
-  if (main) main.scrollTop = 0;
-  if (next === 'play') { renderPlay(); refreshInstalled(); }
-  if (next === 'versions') {
-    if (!versions.loaded && !versions.listLoading) loadVersions(); else renderVersionList();
+function openModal(id) {
+  const ov = document.getElementById(id);
+  if (!ov) return;
+  modalStack = modalStack.filter((x) => x !== id);
+  modalStack.push(id);
+  ov.classList.remove('hidden');
+  if (id === 'ovSettings') { renderSettings(); startStatsTicker(); }
+  if (id === 'ovAccounts') renderAccountsModal();
+  if (id === 'ovVersions') {
+    renderVersionList();
     renderVersionSide();
   }
-  if (next === 'mods') {
-    updateModsContext();
-    renderModsGrid();
-    renderModsLog();
-    renderInstalled();
-    refreshInstalled();
+  if (id === 'ovAddons') {
+    openAddonsModal();
   }
-  if (next === 'accounts') renderAccounts();
-  if (next === 'settings') renderSettings();
+  if (id === 'ovConsole') renderConsole();
+}
+function closeModal(id) {
+  const ov = document.getElementById(id);
+  if (!ov) return;
+  ov.classList.add('hidden');
+  modalStack = modalStack.filter((x) => x !== id);
+  if (id === 'ovSettings') stopStatsTicker();
+}
+function closeTopModal() {
+  if (!modalStack.length) return;
+  const top = modalStack[modalStack.length - 1];
+  if (top === 'ovUpdate' && updateDownloading) return;
+  if (top === 'ovUpdate') { updateDismissed = true; }
+  closeModal(top);
 }
 
 /* ============================================================
-   SIDEBAR
+   MAIN VIEW
    ============================================================ */
-function renderSidebar() {
+function renderAccountDropdown() {
+  const btnText = $('#accDDText');
+  const ava = $('#accDDAva');
+  const menu = $('#accDDMenu');
+  if (!S) return;
   const acc = activeAccount();
   if (acc) {
-    $('#sideAva').textContent = acc.name.slice(0, 1).toUpperCase();
-    $('#sideAccName').textContent = acc.name;
-    $('#sideAccType').textContent = acctTypeLabel(acc.type);
+    btnText.textContent = `${acc.name} (${acctTypeLabel(acc.type)})`;
+    ava.textContent = acc.name.slice(0, 1).toUpperCase();
+    ava.className = 'dd-ava' + (acc.type === 'microsoft' ? ' ms' : '');
+    ava.style.background = '';
   } else {
-    $('#sideAva').textContent = '?';
-    $('#sideAccName').textContent = 'Нет аккаунта';
-    $('#sideAccType').textContent = 'Добавьте аккаунт';
+    btnText.textContent = 'Нет аккаунта';
+    ava.textContent = '?';
+    ava.className = 'dd-ava';
+    ava.style.background = 'rgba(255,255,255,.08)';
+    ava.style.color = 'rgba(255,255,255,.5)';
   }
-  const ver = $('#sideVer');
-  if (ver && S) ver.textContent = 'LymuCloud Launcher v' + S.version;
+  const accounts = S.config.accounts || [];
+  if (!accounts.length) {
+    menu.innerHTML = '<div class="dd-empty">Аккаунтов пока нет — нажмите «+»</div>';
+  } else {
+    menu.innerHTML = accounts.map((a) => {
+      const isActive = a.id === S.config.activeAccountId;
+      return `<button class="dd-item ${isActive ? 'active' : ''}" data-aid="${esc(a.id)}">
+        <span class="dd-ava ${a.type === 'microsoft' ? 'ms' : ''}">${esc(String(a.name || '?').slice(0, 1).toUpperCase())}</span>
+        <span class="dd-item-main"><b>${esc(a.name)}</b><small>${esc(acctTypeLabel(a.type))}${a.email ? ' · ' + esc(a.email) : ''}</small></span>
+        ${isActive ? '<span class="dd-item-check">✓</span>' : ''}
+      </button>`;
+    }).join('');
+  }
 }
-
-/* ============================================================
-   PLAY
-   ============================================================ */
-function renderPlay() {
+function renderVersionDropdown() {
+  const btnText = $('#verDDText');
+  const menu = $('#verDDMenu');
   if (!S) return;
-  const profile = activeProfile();
-  const account = activeAccount();
-  const nameEl = $('#playProfileName');
-  const chipsEl = $('#playChips');
-  const accEl = $('#playAccount');
-
-  if (profile) {
-    nameEl.textContent = profile.name;
-    const chips = [];
-    chips.push(`<span class="chip accent">Minecraft ${esc(profile.mcVersion)}</span>`);
-    chips.push(`<span class="chip">${esc(loaderLabel(profile.loader))}${profile.loaderVersion && profile.loader !== 'optifine' ? ' ' + esc(profile.loaderVersion) : ''}</span>`);
-    if (profile.source === 'modpack') chips.push('<span class="chip">Сборка</span>');
-    const mc = modsState.installed.length;
-    chips.push(`<span class="chip">${mc} ${plural(mc, 'мод', 'мода', 'модов')}</span>`);
-    chipsEl.innerHTML = chips.join('');
+  const prof = activeProfile();
+  btnText.textContent = prof ? prof.name : 'Нет версии';
+  const profiles = S.config.profiles || [];
+  if (!profiles.length) {
+    menu.innerHTML = '<div class="dd-empty">Версий пока нет — нажмите «+»</div>';
   } else {
-    nameEl.textContent = 'Профиль не выбран';
-    chipsEl.innerHTML = '<span class="chip">Установите версию во вкладке «Версии»</span>';
+    menu.innerHTML = profiles.map((p) => {
+      const isActive = p.id === S.config.activeProfileId;
+      return `<button class="dd-item ${isActive ? 'active' : ''}" data-pid="${esc(p.id)}">
+        <span class="dd-item-main"><b>${esc(p.name)}</b><small>Minecraft ${esc(p.mcVersion)} · ${esc(loaderLabel(p.loader))}${p.loaderVersion && p.loader !== 'optifine' && p.loader !== 'vanilla' ? ' ' + esc(p.loaderVersion) : ''}${p.source === 'modpack' ? ' · сборка' : ''}</small></span>
+        ${isActive ? '<span class="dd-item-check">✓</span>' : ''}
+      </button>`;
+    }).join('');
   }
-
-  if (account) {
-    accEl.textContent = `Аккаунт: ${account.name} · ${acctTypeLabel(account.type)}`;
-  } else {
-    accEl.textContent = 'Аккаунт не выбран — добавьте его во вкладке «Аккаунты»';
+}
+function renderMain() {
+  if (!S) return;
+  renderAccountDropdown();
+  renderVersionDropdown();
+  const acc = activeAccount();
+  const prof = activeProfile();
+  $('#accDelBtn').disabled = !acc;
+  $('#verDelBtn').disabled = !prof;
+  const hintText = $('#playTimeHintText');
+  if (hintText) {
+    const ms = S.stats && S.stats.activePlayMs ? S.stats.activePlayMs : (prof && prof.playMs) || 0;
+    hintText.textContent = prof ? 'Сыграно ' + fmtShortTime(ms) : '—';
   }
-
   const btn = $('#playBtn');
   const btnText = $('#playBtnText');
-  const isRunning = game.status === 'running';
-  const isLaunching = game.status === 'launching';
-  btn.classList.toggle('is-stop', isRunning);
-  btn.disabled = isLaunching;
-  btnText.textContent = isRunning ? 'Остановить' : isLaunching ? 'Запуск…' : 'Играть';
-  const playIcon = btn.querySelector('svg');
-  if (isRunning) {
-    playIcon.innerHTML = '<rect x="6" y="6" width="12" height="12" rx="2"/>';
-    playIcon.classList.add('fill');
-  } else {
-    playIcon.innerHTML = '<polygon points="6 4 20 12 6 20 6 4"/>';
-    playIcon.classList.add('fill');
-  }
-
-  const progCard = $('#playProgressCard');
-  if (isLaunching) {
-    progCard.classList.remove('hidden');
+  const ico = $('#playIco');
+  const prog = $('#playProgress');
+  btn.classList.toggle('is-stop', game.status === 'running');
+  if (game.status === 'launching') {
+    btn.disabled = true;
+    btnText.textContent = 'ЗАПУСК…';
+    ico.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    prog.classList.remove('hidden');
     $('#playProgStage').textContent = game.message || 'Подготовка…';
     $('#playProgPct').textContent = '';
     $('#playProgBar').style.width = '45%';
   } else if (game.status === 'running') {
-    progCard.classList.add('hidden');
+    btn.disabled = false;
+    btnText.textContent = 'ОСТАНОВИТЬ';
+    ico.innerHTML = '<svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+    prog.classList.add('hidden');
   } else {
-    progCard.classList.add('hidden');
+    btn.disabled = false;
+    btnText.textContent = 'ИГРАТЬ';
+    ico.innerHTML = '<svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+    prog.classList.add('hidden');
   }
-
+  const statusEl = $('#consoleStatus');
+  if (statusEl) {
+    statusEl.textContent = game.status === 'running' ? 'Игра запущена' : game.status === 'launching' ? (game.message || 'Запуск…') : game.status === 'error' ? (game.message || 'Ошибка') : 'Готов к запуску';
+  }
+}
+function renderConsole() {
   const logEl = $('#gameLog');
-  const lines = game.log.slice(-400);
+  if (!logEl) return;
+  const lines = game.log.slice(-600);
   logEl.textContent = lines.length ? lines.join('\n') : 'Готов к запуску. Выберите версию и аккаунт.';
   logEl.scrollTop = logEl.scrollHeight;
-
-  renderProfiles();
 }
-
-function plural(n, one, few, many) {
-  const abs = Math.abs(n) % 100;
-  const last = abs % 10;
-  if (abs > 10 && abs < 20) return many;
-  if (last > 1 && last < 5) return few;
-  if (last === 1) return one;
-  return many;
-}
-
-function renderProfiles() {
-  const box = $('#profilesList');
+function renderAll() {
   if (!S) return;
-  const profiles = S.config.profiles || [];
-  if (!profiles.length) {
-    box.innerHTML = '<div class="card empty-line">Пока нет установленных версий. Откройте вкладку «Версии» и установите любую — от 1.7.10 до последних релизов.</div>';
-    return;
-  }
-  box.innerHTML = profiles.map((p) => {
-    const isActive = p.id === S.config.activeProfileId;
-    return `<div class="profile-row ${isActive ? 'active' : ''}" data-pid="${esc(p.id)}">
-      <div class="pr-main">
-        <div class="pr-name">${esc(p.name)}</div>
-        <div class="pr-meta">
-          <span class="badge accent">${esc(p.mcVersion)}</span>
-          <span class="badge">${esc(loaderLabel(p.loader))}${p.loaderVersion && p.loader !== 'optifine' ? ' ' + esc(p.loaderVersion) : ''}</span>
-          ${p.source === 'modpack' ? '<span class="badge">Сборка</span>' : ''}
-          ${isActive ? '<span class="badge accent">Активный</span>' : ''}
-        </div>
-      </div>
-      <div class="pr-acts">
-        ${!isActive ? `<button class="btn btn-ghost btn-sm" data-pact="select" data-pid="${esc(p.id)}">Выбрать</button>` : ''}
-        <button class="btn btn-white btn-sm" data-pact="play" data-pid="${esc(p.id)}" ${game.status === 'launching' || (game.status === 'running' && !isActive) ? 'disabled' : ''}>${game.status === 'running' && isActive ? 'Остановить' : 'Играть'}</button>
-        <button class="mini-btn" data-pact="remove" data-pid="${esc(p.id)}">Удалить</button>
-      </div>
-    </div>`;
-  }).join('');
+  renderMain();
+  renderConsole();
+  if (modalStack.includes('ovAccounts')) renderAccountsModal();
+  if (modalStack.includes('ovVersions')) { renderVersionList(); renderVersionSide(); }
+  if (modalStack.includes('ovAddons')) { renderModsGrid(); renderInstalled(); updateAddonCounts(); }
+  if (modalStack.includes('ovSettings')) renderSettings();
 }
 
-async function startPlay(profileId) {
-  if (game.status === 'running') {
-    await api.stopGame();
-    return;
-  }
+async function startPlay() {
+  if (game.status === 'running') { await api.stopGame(); return; }
   if (game.status === 'launching') return;
-  const profile = profileId ? S.config.profiles.find((p) => p.id === profileId) : activeProfile();
-  if (!profile) {
-    toast('Сначала установите версию во вкладке «Версии»', 'err');
-    showPage('versions');
-    return;
-  }
-  const account = activeAccount();
-  if (!account) {
-    toast('Сначала добавьте аккаунт во вкладке «Аккаунты»', 'err');
-    showPage('accounts');
-    return;
-  }
+  const prof = activeProfile();
+  const acc = activeAccount();
+  if (!acc) { openModal('ovAccounts'); return; }
+  if (!prof) { openModal('ovVersions'); if (!versions.loaded && !versions.listLoading) loadVersions(); return; }
   game.log = [];
   game.status = 'launching';
   game.message = 'Подготовка…';
-  renderPlay();
+  renderMain();
+  renderConsole();
   let res;
   try {
-    res = await api.play({ profileId: profile.id, accountId: account.id });
+    res = await api.play({ profileId: prof.id, accountId: acc.id });
   } catch (e) {
-    res = { ok: false, error: String(e && e.message || e) };
+    res = { ok: false, error: String((e && e.message) || e) };
   }
   if (res && res.ok) {
-    if (res.data && res.data.state) { S = res.data.state; renderSidebar(); renderPlay(); }
+    if (res.data && res.data.state) { S = res.data.state; renderMain(); }
   } else {
-    const eventAlreadyShown = game.status === 'error';
+    const shown = game.status === 'error';
     game.status = 'error';
-    if (!eventAlreadyShown) toast('Ошибка запуска: ' + ((res && res.error) || 'неизвестная ошибка'), 'err', 6000);
-    renderPlay();
+    if (!shown) toast('Ошибка запуска: ' + ((res && res.error) || 'неизвестная ошибка'), 'err', 6000);
+    renderMain();
   }
 }
 
 /* ============================================================
-   VERSIONS
+   ACCOUNTS MODAL
    ============================================================ */
+function setAccTab(tab) {
+  $$('#accTabs .seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
+  $('#accPaneOffline').classList.toggle('hidden', tab !== 'offline');
+  $('#accPaneMicrosoft').classList.toggle('hidden', tab !== 'microsoft');
+  renderMsBox();
+}
+function renderMsBox() {
+  const box = $('#msBox');
+  const btn = $('#msStart');
+  if (!box || !btn) return;
+  if (msAuth.active) {
+    box.classList.remove('hidden');
+    $('#msCode').textContent = msAuth.code || '—';
+    const st = $('#msStatus');
+    st.textContent = msAuth.status || 'Ожидаем подтверждение…';
+    st.className = 'ms-status ' + (msAuth.statusKind || '');
+    btn.textContent = 'Отменить вход';
+  } else {
+    box.classList.add('hidden');
+    btn.textContent = 'Войти через Microsoft';
+  }
+}
+function renderAccountsModal() {
+  if (!S) return;
+  const msInput = $('#msClientId');
+  if (msInput && document.activeElement !== msInput) msInput.value = S.config.settings.microsoftClientId || '';
+  renderMsBox();
+}
+async function addOfflineAccount() {
+  const nick = $('#offlineNick').value.trim();
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) {
+    toast('Никнейм: 3–16 символов, только латинские буквы, цифры и _', 'err');
+    return;
+  }
+  let res;
+  try { res = await api.addOfflineAccount(nick); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  if (res.ok) {
+    S = res.state;
+    $('#offlineNick').value = '';
+    closeModal('ovAccounts');
+    renderAll();
+    refreshInstalled();
+    toast('Профиль добавлен: ' + res.data.name, 'ok');
+  } else {
+    toast(res.error || 'Ошибка', 'err');
+  }
+}
+
+/* ============================================================
+   VERSIONS MODAL
+   ============================================================ */
+function resetVersionsCache() {
+  versions.loaded = false;
+  versions.listLoading = false;
+  versions.items = [];
+  versions.selected = null;
+  versions.loader = 'vanilla';
+  versions.loaders = [];
+  versions.loaderVersion = '';
+  versions.optifinePath = '';
+  versions.loadersCache = {};
+  versions.reqId++;
+}
+async function openVersionsModal() {
+  openModal('ovVersions');
+  const p = activeProfile();
+  if (!versions.loaded && !versions.listLoading) {
+    if (p && !versions.selected) {
+      versions.selected = p.mcVersion;
+      versions.loader = p.loader || 'vanilla';
+      versions.loaderVersion = p.loader !== 'vanilla' && p.loader !== 'optifine' ? (p.loaderVersion || '') : '';
+    }
+    loadVersions();
+  } else {
+    renderVersionList();
+    renderVersionSide();
+  }
+}
 async function loadVersions() {
   const reqId = ++versions.reqId;
   versions.listLoading = true;
   renderVersionList();
-  const res = await api.listVersions({ type: versions.type, query: versions.query });
+  const st = (S && S.config.settings) || {};
+  let res;
+  try {
+    res = await api.listVersions({
+      query: versions.query,
+      releases: st.showReleases !== false,
+      snapshots: !!st.showSnapshots,
+      old: !!st.showOld
+    });
+  } catch (e) {
+    res = { ok: false, error: String((e && e.message) || e) };
+  }
   if (reqId !== versions.reqId) return;
   versions.listLoading = false;
   if (!res.ok) {
     versions.loaded = false;
     versions.items = [];
-    $('#vList').innerHTML = `<div class="empty-line">Не удалось загрузить версии: ${esc(res.error)}</div>`;
+    const list = $('#vList');
+    if (list) list.innerHTML = `<div class="empty-line">Не удалось загрузить версии: ${esc(res.error)}</div>`;
+    renderVersionSide();
     return;
   }
   versions.loaded = true;
   versions.items = res.data.versions || [];
   versions.latest = res.data.latest || null;
+  const p = activeProfile();
   if (!versions.selected) {
-    const rel = versions.items.find((v) => v.type === 'release') || versions.items[0];
+    const preferred = p ? versions.items.find((v) => v.id === p.mcVersion) : null;
+    const rel = preferred || versions.items.find((v) => v.type === 'release') || versions.items[0];
     if (rel) {
       versions.selected = rel.id;
-      onVersionSelected(true);
+      if (preferred && p) versions.loader = p.loader || 'vanilla';
+      versions.loaders = [];
+      versions.loaderVersion = '';
     }
   }
   renderVersionList();
   renderVersionSide();
+  if (versions.selected && versions.loader !== 'vanilla' && versions.loader !== 'optifine' && !versions.loaders.length && !versions.loadingLoaders) {
+    fetchLoaderVersions();
+  }
 }
-
 function renderVersionList() {
   const box = $('#vList');
   if (!box) return;
@@ -299,10 +413,10 @@ function renderVersionList() {
     return;
   }
   if (!versions.items.length) {
-    box.innerHTML = '<div class="empty-line">Ничего не найдено</div>';
+    box.innerHTML = '<div class="empty-line">Нет версий по выбранным фильтрам. Включите снапшоты или старые версии в настройках → «Версии».</div>';
     return;
   }
-  const list = versions.items.slice(0, 250);
+  const list = versions.items.slice(0, 300);
   box.innerHTML = list.map((v) => `
     <div class="v-row ${v.id === versions.selected ? 'active' : ''}" data-vid="${esc(v.id)}" tabindex="0">
       <span class="v-id">${esc(v.id)}</span>
@@ -311,22 +425,18 @@ function renderVersionList() {
       <span class="v-date">${esc(fmtDate(v.releaseTime))}</span>
     </div>`).join('');
 }
-
 function renderVersionSide() {
   const sel = $('#vSelected');
   if (!sel) return;
   sel.textContent = versions.selected || 'Выберите версию';
   $$('#loaderGrid .loader-item').forEach((b) => b.classList.toggle('active', b.dataset.loader === versions.loader));
-
   const verField = $('#loaderVerField');
   const ofField = $('#optifineField');
   const select = $('#loaderVerSelect');
   const isOpt = versions.loader === 'optifine';
   const isVanilla = versions.loader === 'vanilla';
-
   ofField.classList.toggle('hidden', !isOpt);
   verField.classList.toggle('hidden', isVanilla || isOpt);
-
   if (!isVanilla && !isOpt) {
     $('#loaderVerLabel').textContent = `Версия ${loaderLabel(versions.loader)}`;
     if (versions.loadingLoaders) {
@@ -344,25 +454,20 @@ function renderVersionSide() {
     }
   }
   if (isOpt) $('#optifinePath').value = versions.optifinePath || '';
-
   const btn = $('#installBtn');
   let canInstall = !!versions.selected && !install.installing;
   if (!isVanilla && !isOpt) canInstall = canInstall && !versions.loadingLoaders && versions.loaders.length > 0 && !!versions.loaderVersion;
   if (isOpt) canInstall = canInstall && !!versions.optifinePath;
   btn.disabled = !canInstall;
-  btn.textContent = install.installing
-    ? 'Установка…'
-    : (versions.loader === 'vanilla' ? 'Установить Vanilla' : `Установить ${loaderLabel(versions.loader)}`);
+  btn.textContent = install.installing ? 'Установка…' : (isVanilla ? 'Установить Vanilla' : `Установить ${loaderLabel(versions.loader)}`);
 }
-
 async function onVersionSelected(skipFetch) {
   renderVersionList();
   renderVersionSide();
-  if (versions.loader !== 'vanilla' && versions.loader !== 'optifine' && !skipFetch) {
+  if (!skipFetch && versions.loader !== 'vanilla' && versions.loader !== 'optifine') {
     await fetchLoaderVersions();
   }
 }
-
 async function fetchLoaderVersions() {
   if (!versions.selected) return;
   const { loader, selected } = versions;
@@ -379,8 +484,8 @@ async function fetchLoaderVersions() {
   versions.loaders = [];
   versions.loaderVersion = '';
   renderVersionSide();
-  const res = await api.loaderVersions(selected, loader);
-  // ignore stale responses
+  let res;
+  try { res = await api.loaderVersions(selected, loader); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
   if (versions.selected !== selected || versions.loader !== loader) return;
   versions.loadingLoaders = false;
   if (res.ok) {
@@ -393,7 +498,6 @@ async function fetchLoaderVersions() {
   }
   renderVersionSide();
 }
-
 function updateInstallUI() {
   const card = $('#installProgressCard');
   const logBox = $('#installLog');
@@ -418,7 +522,6 @@ function updateInstallUI() {
   const btn = $('#installBtn');
   if (btn) btn.disabled = install.installing;
 }
-
 async function doInstall() {
   if (install.installing || !versions.selected) return;
   const params = {
@@ -434,19 +537,22 @@ async function doInstall() {
   install.lastOk = null;
   updateInstallUI();
   renderVersionSide();
-  const res = await api.installVersion(params);
+  let res;
+  try { res = await api.installVersion(params); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
   install.installing = false;
   if (res.ok) {
     S = res.data.state;
     install.lastOk = res.data.profile;
+    install.progress = { stage: 'Готово', pct: 100, name: '' };
     const item = versions.items.find((v) => v.id === versions.selected);
     if (item) item.installed = true;
-    install.progress = { stage: 'Готово', pct: 100, name: '' };
     updateInstallUI();
-    renderSidebar();
     renderVersionList();
     renderVersionSide();
-    toast(`Установлено: ${res.data.profile.name}. Запуск — во вкладке «Играть»`, 'ok', 5000);
+    renderAll();
+    refreshInstalled();
+    toast(`Установлено: ${res.data.profile.name}. Можно играть!`, 'ok', 4500);
+    setTimeout(() => { if (modalStack.includes('ovVersions')) closeModal('ovVersions'); }, 450);
   } else {
     install.log.push('Ошибка: ' + res.error);
     updateInstallUI();
@@ -456,34 +562,64 @@ async function doInstall() {
 }
 
 /* ============================================================
-   MODS
+   ADDONS
    ============================================================ */
-function updateModsContext() {
-  const el = $('#modsContext');
-  if (!el || !S) return;
-  const p = activeProfile();
-  if (modsState.type === 'modpack') {
-    el.textContent = 'Модпак создаст отдельный профиль и установится со всеми модами и настройками — активный профиль не изменится.';
-    return;
-  }
-  if (!p) {
-    el.textContent = 'Нет активного профиля — установите версию во вкладке «Версии», чтобы ставить моды.';
-    return;
-  }
-  let txt = `Установка в активный профиль: ${p.name} · Minecraft ${p.mcVersion} · ${loaderLabel(p.loader)}`;
-  if (p.loader === 'vanilla' || p.loader === 'optifine') txt += ' · для модов выберите Fabric, Forge, NeoForge или Quilt';
-  el.textContent = txt;
+function setAddonStatus(text, kind = '') {
+  modsState.statusText = text || '';
+  modsState.statusKind = kind || '';
+  renderAddonsStatus();
 }
-
+function renderAddonsStatus() {
+  const el = $('#addonsStatus');
+  if (!el) return;
+  if (!modsState.statusText) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  el.className = 'addons-status' + (modsState.statusKind ? ' ' + modsState.statusKind : '');
+  el.textContent = modsState.statusText;
+}
+function updateAddonCounts() {
+  const c1 = $('#addonCatalogCount');
+  const c2 = $('#addonInstalledCount');
+  if (c1) c1.textContent = `(${modsState.results.length})`;
+  if (c2) c2.textContent = `(${modsState.installed.length})`;
+}
+function openAddonsModal() {
+  syncAddonControls();
+  setAddonsTab(modsState.tab);
+  refreshInstalled();
+  if (modsState.tab === 'catalog' && !modsState.results.length && !modsState.searching) {
+    runModsSearch();
+  } else {
+    renderModsGrid();
+  }
+}
+function syncAddonControls() {
+  $$('#modsSourceSeg button').forEach((b) => b.classList.toggle('active', b.dataset.source === modsState.source));
+  $$('#modsTypeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mtype === modsState.type));
+  $$('#catPills .cat-pill').forEach((b) => b.classList.toggle('active', (b.dataset.cat || '') === (modsState.category || '')));
+  const cats = $('#catPills');
+  if (cats) cats.classList.toggle('hidden', modsState.type === 'modpack');
+}
+function setAddonsTab(tab) {
+  modsState.tab = tab === 'installed' ? 'installed' : 'catalog';
+  $$('#addonsTabs .seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.atab === modsState.tab));
+  $('#addonsCatalog').classList.toggle('hidden', modsState.tab !== 'catalog');
+  $('#addonsInstalledPane').classList.toggle('hidden', modsState.tab !== 'installed');
+  const cats = $('#addonsCats');
+  if (cats) cats.classList.toggle('hidden', modsState.tab !== 'catalog');
+  if (modsState.tab === 'installed') refreshInstalled();
+  updateAddonCounts();
+}
 function renderModsGrid() {
   const grid = $('#modsGrid');
   if (!grid) return;
+  updateAddonCounts();
   if (modsState.searching) {
     grid.innerHTML = '<div class="empty-line">Ищем в каталоге…</div>';
     return;
   }
   if (!modsState.results.length) {
-    grid.innerHTML = '<div class="empty-line">Введите запрос и нажмите «Найти». Можно установить и готовую сборку кнопкой «Файл сборки…».</div>';
+    grid.innerHTML = '<div class="empty-line">Ничего не найдено. Попробуйте изменить запрос, категорию или источник.</div>';
     return;
   }
   grid.innerHTML = modsState.results.map((m) => {
@@ -491,251 +627,314 @@ function renderModsGrid() {
     const icon = m.icon
       ? `<img src="${esc(m.icon)}" alt="" loading="lazy">`
       : `<span>${esc((m.title || '?').slice(0, 1).toUpperCase())}</span>`;
-    const dl = fmtNum(m.downloads);
-    return `<article class="mod-card">
-      <div class="mod-ic">${icon}</div>
-      <div class="mod-body">
-        <div class="mod-title" title="${esc(m.title)}">${esc(m.title)}</div>
-        <div class="mod-author">${esc(m.author || '')}${m.author ? ' · ' : ''}${esc(m.type === 'modpack' ? 'Модпак' : 'Мод')}</div>
-        <div class="mod-desc" title="${esc(m.description)}">${esc(m.description)}</div>
-        <div class="mod-foot">
-          <span class="mod-dl">${dl} загрузок</span>
-          <button class="btn btn-white btn-sm" data-install="${esc(m.id)}" data-itype="${esc(m.type || modsState.type)}" ${modsState.installingId ? 'disabled' : ''}>${busy ? 'Установка…' : (m.type === 'modpack' ? 'Установить сборку' : 'Установить')}</button>
+    const isPack = m.type === 'modpack';
+    return `<article class="addon-card" data-source="${esc(m.source || modsState.source)}">
+      <div class="addon-ic">${icon}</div>
+      <div class="addon-main">
+        <div class="addon-title-row">
+          <b>${esc(m.title)}</b>
+          <span class="addon-ver">${isPack ? 'Модпак' : 'Мод'}</span>
+          ${m.author ? `<span class="addon-dot">•</span><span class="addon-author">${esc(m.author)}</span>` : ''}
+          <span class="addon-badge ${isPack ? 'pack' : 'official'}">${esc((m.source || modsState.source) === 'curseforge' ? 'CurseForge' : 'Modrinth')}</span>
+        </div>
+        <div class="addon-desc">${esc(m.description || 'Без описания')}</div>
+        <div class="addon-tags">
+          <span>${fmtNum(m.downloads)} загрузок</span>
+          ${m.slug ? `<span>${esc(m.slug)}</span>` : ''}
+          ${modsState.meta && modsState.meta.hasProfile && !isPack ? `<span>Minecraft ${esc(modsState.meta.mcVersion)}</span>` : ''}
+          ${m.id ? `<span>#${esc(String(m.id).slice(0, 12))}</span>` : ''}
         </div>
       </div>
+      <button class="addon-install" data-install="${esc(m.id)}" data-itype="${esc(m.type || modsState.type)}" data-isource="${esc(m.source || modsState.source)}" ${modsState.installingId ? 'disabled' : ''}>${busy ? 'Установка…' : 'Установить'}</button>
     </article>`;
   }).join('');
 }
-
-function renderModsLog() {
-  const box = $('#modsLog');
-  if (!box) return;
-  box.textContent = modsState.log.length ? modsState.log.slice(-120).join('\n') : 'Здесь появится ход установки.';
-  box.scrollTop = box.scrollHeight;
-}
-
-function renderInstalled() {
-  const list = $('#modsInstalled');
-  const count = $('#modsInstalledCount');
-  if (!list) return;
-  if (count) count.textContent = String(modsState.installed.length);
-  if (!modsState.installed.length) {
-    list.innerHTML = '<div class="installed-empty">В активном профиле пока нет модов.</div>';
-    return;
-  }
-  list.innerHTML = modsState.installed.map((f) => `
-    <div class="installed-item">
-      <span title="${esc(f.name)}">${esc(f.name)}</span>
-      <button data-rmmod="${esc(f.name)}" title="Удалить">×</button>
-    </div>`).join('');
-}
-
-async function refreshInstalled() {
-  if (!S) return;
-  if (!activeProfile()) {
-    modsState.installed = [];
-    renderInstalled();
-    renderPlay();
-    return;
-  }
-  const res = await api.listMods();
-  if (res && res.ok) {
-    modsState.installed = res.data || [];
-    renderInstalled();
-    if (page === 'play') renderPlayChipsOnly();
-  }
-}
-
-function renderPlayChipsOnly() {
-  if (page !== 'play' || !S) return;
-  const profile = activeProfile();
-  if (!profile) return;
-  const mc = modsState.installed.length;
-  const chipsEl = $('#playChips');
-  if (chipsEl) {
-    const chips = [];
-    chips.push(`<span class="chip accent">Minecraft ${esc(profile.mcVersion)}</span>`);
-    chips.push(`<span class="chip">${esc(loaderLabel(profile.loader))}${profile.loaderVersion && profile.loader !== 'optifine' ? ' ' + esc(profile.loaderVersion) : ''}</span>`);
-    if (profile.source === 'modpack') chips.push('<span class="chip">Сборка</span>');
-    chips.push(`<span class="chip">${mc} ${plural(mc, 'мод', 'мода', 'модов')}</span>`);
-    chipsEl.innerHTML = chips.join('');
-  }
-}
-
 async function runModsSearch() {
-  modsState.query = $('#modsQuery').value.trim();
+  const input = $('#modsQuery');
+  if (input) modsState.query = input.value.trim();
   modsState.searching = true;
   renderModsGrid();
-  const res = await api.searchMods({
-    source: modsState.source,
-    type: modsState.type,
-    query: modsState.query
-  });
+  let res;
+  try {
+    res = await api.searchMods({
+      source: modsState.source,
+      type: modsState.type,
+      query: modsState.query,
+      category: modsState.type === 'modpack' ? '' : modsState.category
+    });
+  } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
   modsState.searching = false;
   if (res.ok) {
     modsState.results = res.data || [];
     modsState.meta = res.meta || null;
   } else {
     modsState.results = [];
+    setAddonStatus('Ошибка поиска: ' + res.error, 'err');
     toast('Ошибка поиска: ' + res.error, 'err', 6000);
   }
   renderModsGrid();
 }
-
-async function installModById(id, type) {
+async function refreshInstalled() {
+  if (!S) return;
+  if (!activeProfile()) {
+    modsState.installed = [];
+    renderInstalled();
+    updateAddonCounts();
+    return;
+  }
+  let res;
+  try { res = await api.listMods(); } catch (e) { res = { ok: false, data: [] }; }
+  if (res && res.ok) {
+    modsState.installed = res.data || [];
+  }
+  renderInstalled();
+  updateAddonCounts();
+}
+function renderInstalled() {
+  const list = $('#modsInstalled');
+  const hint = $('#installedProfileHint');
+  if (!list) return;
+  const p = activeProfile();
+  if (hint) {
+    if (!p) {
+      hint.className = 'installed-profile warn';
+      hint.textContent = 'Нет активной версии — установите версию, чтобы ставить моды и сборки.';
+    } else if (p.loader === 'vanilla' || p.loader === 'optifine') {
+      hint.className = 'installed-profile warn';
+      hint.textContent = `Активная версия: ${p.name} · Minecraft ${p.mcVersion} · ${loaderLabel(p.loader)}. Моды недоступны для ${loaderLabel(p.loader)} — установите Fabric, Forge, NeoForge или Quilt, либо установите модпак.`;
+    } else {
+      hint.className = 'installed-profile';
+      hint.textContent = `Активная версия: ${p.name} · Minecraft ${p.mcVersion} · ${loaderLabel(p.loader)}`;
+    }
+  }
+  if (!modsState.installed.length) {
+    list.innerHTML = '<div class="installed-empty">В активной версии пока нет модов.</div>';
+    return;
+  }
+  list.innerHTML = modsState.installed.map((f) => `
+    <div class="installed-item">
+      <span title="${esc(f.name)}">${esc(f.name)}<small>${esc(fmtBytes(f.size))}</small></span>
+      <button data-rmmod="${esc(f.name)}">Удалить</button>
+    </div>`).join('');
+}
+async function installModById(id, type, sourceOverride) {
   if (modsState.installingId) return;
+  const src = sourceOverride || modsState.source;
+  const t = type || modsState.type;
   modsState.installingId = id;
-  modsState.log = [];
+  setAddonStatus('Установка…', '');
   renderModsGrid();
-  renderModsLog();
-  const res = await api.installMod({ source: modsState.source, id, type });
+  let res;
+  try {
+    res = await api.installMod({ source: src, id, type: t });
+  } catch (e) {
+    res = { ok: false, error: String((e && e.message) || e) };
+  }
   modsState.installingId = null;
   if (res.state) S = res.state;
   if (res.ok) {
     if (res.data && res.data.modpack) {
       const failed = Number(res.data.failed) || 0;
-      toast(`Сборка «${res.data.packName}» установлена и выбрана${failed ? ' (не скачано файлов: ' + failed + ')' : ''}`, failed ? 'info' : 'ok', 5000);
-    } else {
-      toast(`Установлено файлов: ${(res.data && res.data.files ? res.data.files.length : 0)}`, 'ok');
+      setAddonStatus(`Сборка «${res.data.packName}» установлена и выбрана${failed ? ' (не скачано файлов: ' + failed + ')' : ''}`, 'ok');
+      toast(`Сборка «${res.data.packName}» установлена и выбрана${failed ? ' (не скачано: ' + failed + ')' : ''}`, failed ? 'info' : 'ok', 5000);
+      renderAll();
+      await refreshInstalled();
+      if (modalStack.includes('ovAddons')) closeModal('ovAddons');
+      return;
     }
-    if (res.data && res.data.modpack && page === 'mods') {
-      // profile changed - switch to play so user can launch
-    }
+    const count = res.data && res.data.files ? res.data.files.length : 0;
+    setAddonStatus(`Установлено файлов: ${count}`, 'ok');
+    toast(`Установлено файлов: ${count}`, 'ok');
   } else {
+    setAddonStatus('Ошибка: ' + res.error, 'err');
     toast('Ошибка установки: ' + res.error, 'err', 6000);
   }
-  updateModsContext();
-  renderSidebar();
+  renderAll();
   await refreshInstalled();
-  if (page === 'play') renderPlay();
   renderModsGrid();
-  renderModsLog();
 }
-
 async function installModpackFromFile() {
   if (modsState.installingId) return;
   modsState.installingId = 'file';
-  modsState.log = [];
-  renderModsGrid();
-  renderModsLog();
-  const res = await api.installModpackFile();
+  setAddonStatus('Установка сборки из файла…', '');
+  let res;
+  try { res = await api.installModpackFile(); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
   modsState.installingId = null;
   if (res.state) S = res.state;
   if (res.ok) {
-    if (res.data && res.data.cancelled) {
-      renderModsLog();
-      renderModsGrid();
-      return;
-    }
-    const failed = Number(res.data.failed) || 0;
-    toast(`Сборка «${res.data.packName}» установлена и выбрана${failed ? ' (не скачано файлов: ' + failed + ')' : ''}`, failed ? 'info' : 'ok', 5000);
+    if (res.data && res.data.cancelled) { setAddonStatus('', ''); return; }
+    const failed = Number(res.data && res.data.failed) || 0;
+    toast(`Сборка «${res.data.packName}» установлена и выбрана${failed ? ' (не скачано: ' + failed + ')' : ''}`, failed ? 'info' : 'ok', 5000);
+    renderAll();
+    await refreshInstalled();
+    if (modalStack.includes('ovAddons')) closeModal('ovAddons');
   } else {
+    setAddonStatus('Ошибка установки сборки: ' + res.error, 'err');
     toast('Ошибка установки сборки: ' + res.error, 'err', 6000);
   }
-  updateModsContext();
-  renderSidebar();
-  await refreshInstalled();
-  renderModsGrid();
-  renderModsLog();
-}
-
-/* ============================================================
-   ACCOUNTS
-   ============================================================ */
-function renderMsBox() {
-  const box = $('#msBox');
-  const btn = $('#msStart');
-  if (!box || !btn) return;
-  if (msAuth.active) {
-    box.classList.remove('hidden');
-    $('#msCode').textContent = msAuth.code || '—';
-    const st = $('#msStatus');
-    st.textContent = msAuth.status || 'Ожидаем подтверждение…';
-    st.className = 'ms-status ' + (msAuth.statusKind || '');
-    btn.textContent = 'Отменить вход';
-  } else {
-    box.classList.add('hidden');
-    btn.textContent = 'Войти через Microsoft';
-  }
-}
-
-function renderAccounts() {
-  if (!S) return;
-  const acc = activeAccount();
-  const row = $('#activeAccRow');
-  if (acc) {
-    row.innerHTML = `<span class="acc-ava">${esc(acc.name.slice(0, 1).toUpperCase())}</span>
-      <div><b>${esc(acc.name)}</b><small>${esc(acctTypeLabel(acc.type))}${acc.email ? ' · ' + esc(acc.email) : ''}</small></div>`;
-  } else {
-    row.innerHTML = '<div><b>Аккаунт не выбран</b><small>Войдите или добавьте локальный профиль ниже.</small></div>';
-  }
-
-  const list = $('#accList');
-  const accounts = S.config.accounts || [];
-  if (!accounts.length) {
-    list.innerHTML = '<div class="card empty-line">Сохранённых аккаунтов пока нет.</div>';
-  } else {
-    list.innerHTML = accounts.map((a) => {
-      const isActive = a.id === S.config.activeAccountId;
-      return `<div class="acc-row ${isActive ? 'active' : ''}">
-        <span class="acc-ava">${esc(a.name.slice(0, 1).toUpperCase())}</span>
-        <div class="acc-row-main">
-          <b>${esc(a.name)}</b>
-          <small>${esc(acctTypeLabel(a.type))}${a.email ? ' · ' + esc(a.email) : ''}</small>
-        </div>
-        ${isActive ? '<span class="badge accent">Активный</span>' : `<button class="btn btn-ghost btn-sm" data-aact="select" data-aid="${esc(a.id)}">Выбрать</button>`}
-        <button class="mini-btn" data-aact="remove" data-aid="${esc(a.id)}">Удалить</button>
-      </div>`;
-    }).join('');
-  }
-
-  const msInput = $('#msClientId');
-  if (msInput && document.activeElement !== msInput) {
-    msInput.value = S.config.settings.microsoftClientId || '';
-  }
-  renderMsBox();
 }
 
 /* ============================================================
    SETTINGS
    ============================================================ */
+function setToggle(el, on) {
+  if (!el) return;
+  el.classList.toggle('active', !!on);
+  el.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+function updateFooterStats(st) {
+  if (!st) return;
+  const ver = $('#setVersion');
+  if (ver) ver.textContent = 'v' + (st.version || (S && S.version) || '');
+  const played = $('#statPlayed');
+  if (played) played.textContent = 'Сыграно: ' + fmtShortTime(st.totalPlayMs || 0);
+  const launch = $('#statLaunch');
+  if (launch) launch.textContent = st.lastLaunchMs ? 'Запуск: ' + Math.round(st.lastLaunchMs) + ' мс' : 'Запуск: —';
+  const ram = $('#statRam');
+  if (ram) ram.textContent = 'RAM: ' + Math.max(0, Math.round(st.memMb || 0)) + ' МБ';
+}
 function renderSettings() {
   if (!S) return;
   const st = S.config.settings;
-  $('#setMinRam').value = st.minRamMb;
-  $('#setMinRamRange').value = Math.min(Number($('#setMinRamRange').max), st.minRamMb);
-  $('#setMaxRam').value = st.maxRamMb;
-  $('#setMaxRamRange').value = Math.min(Number($('#setMaxRamRange').max), st.maxRamMb);
-  $('#setJavaPath').value = st.javaPath || '';
-  $('#setGameDir').value = st.gameDir || '';
-  $('#setDataDir').textContent = `Данные лаунчера: ${S.dataDir} · База Minecraft: ${S.baseDir}`;
-  $('#setWidth').value = st.width;
-  $('#setHeight').value = st.height;
-  $('#setFullscreen').checked = !!st.fullscreen;
+  const range = $('#setMaxRamRange');
+  const totalRam = Number(S.totalRamMb) || 16384;
+  const maxSlider = Math.max(1024, Math.min(32768, Math.floor((totalRam * 0.75) / 128) * 128));
+  const auto = st.autoMemory !== false;
+  const ramValue = Math.max(1024, Math.min(maxSlider, auto ? (Number(S.autoMemoryMb) || 4096) : (Number(st.maxRamMb) || 4096)));
+  range.min = '1024';
+  range.max = String(maxSlider);
+  range.step = '128';
+  range.value = String(ramValue);
+  range.disabled = auto;
+  $('#memVal').textContent = ramValue + ' МБ';
+  setToggle($('#setAutoMemory'), auto);
   $('#setJvmArgs').value = st.jvmArgs || '';
-  $('#setCloseOnLaunch').checked = !!st.closeOnLaunch;
+  $('#setJavaPath').value = st.javaPath || '';
+  $('#setAfterLaunch').value = ['keep', 'minimize', 'close'].includes(st.afterLaunch) ? st.afterLaunch : 'keep';
+  const speed = Math.max(0, Number(st.speedLimitKb) || 0);
+  $('#setSpeedLimit').value = String(speed);
+  $('#speedHint').textContent = speed > 0 ? speed + ' КБ/с' : 'Без лимита';
+  $('#setWidth').value = st.width || 854;
+  $('#setHeight').value = st.height || 480;
+  setToggle($('#setFullscreen'), !!st.fullscreen);
+  setToggle($('#setShowReleases'), st.showReleases !== false);
+  setToggle($('#setShowSnapshots'), !!st.showSnapshots);
+  setToggle($('#setShowOld'), !!st.showOld);
+  updateFooterStats(S.stats || { version: S.version, memMb: 0, totalPlayMs: 0, lastLaunchMs: 0 });
+}
+async function saveSettingsPatch(patch) {
+  let res;
+  try {
+    res = await api.saveSettings(patch);
+  } catch (e) {
+    toast('Не удалось сохранить настройки: ' + ((e && e.message) || e), 'err');
+    return;
+  }
+  if (res && res.config) S = res;
+  renderSettings();
+  renderMain();
+}
+function startStatsTicker() {
+  stopStatsTicker();
+  statsTimer = setInterval(async () => {
+    if (!modalStack.includes('ovSettings')) return;
+    try {
+      const st = await api.stats();
+      if (st && modalStack.includes('ovSettings')) updateFooterStats(st);
+    } catch (_) {}
+  }, 1500);
+}
+function stopStatsTicker() {
+  if (statsTimer) { clearInterval(statsTimer); statsTimer = null; }
 }
 
-async function saveSettingsFromForm() {
-  const patch = {
-    minRamMb: Number($('#setMinRam').value) || 512,
-    maxRamMb: Number($('#setMaxRam').value) || 4096,
-    javaPath: ($('#setJavaPath').value || '').trim(),
-    gameDir: ($('#setGameDir').value || '').trim(),
-    width: Number($('#setWidth').value) || 854,
-    height: Number($('#setHeight').value) || 480,
-    fullscreen: $('#setFullscreen').checked,
-    jvmArgs: $('#setJvmArgs').value,
-    closeOnLaunch: $('#setCloseOnLaunch').checked
-  };
-  const res = await api.saveSettings(patch);
-  S = res;
-  renderSettings();
-  renderSidebar();
-  renderPlay();
-  $('#settingsNote').textContent = 'Сохранено';
-  setTimeout(() => { const n = $('#settingsNote'); if (n) n.textContent = ''; }, 2500);
-  toast('Настройки сохранены', 'ok');
+/* ============================================================
+   UPDATES
+   ============================================================ */
+function showUpdateModal(info) {
+  updateInfo = info;
+  updateReady = false;
+  updateDownloading = false;
+  $('#updSubtitle').textContent = `Вышла новая версия — у вас установлена v${info.currentVersion}`;
+  $('#updVersion').textContent = 'Версия ' + info.version;
+  $('#updNotes').textContent = info.notes || 'Улучшения стабильности, производительности и исправления ошибок.';
+  $('#updProgress').classList.add('hidden');
+  $('#updProgressBar').style.width = '0%';
+  $('#updProgressPct').textContent = '0%';
+  $('#updInstall').textContent = 'Обновить';
+  $('#updInstall').disabled = false;
+  $('#updLater').disabled = false;
+  $('#updClose').disabled = false;
+  openModal('ovUpdate');
+}
+async function checkUpdates(silent = true) {
+  let res;
+  try { res = await api.checkUpdate(); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  if (res && res.ok && res.info) {
+    if (res.info.available) {
+      if (!silent) updateDismissed = false;
+      if ((!updateDismissed || !silent) && !updateDownloading) showUpdateModal(res.info);
+    } else if (!silent) {
+      toast('У вас последняя версия LymuCloud Launcher', 'ok');
+    }
+    return;
+  }
+  if (!silent) toast('Не удалось проверить обновления: ' + ((res && res.error) || 'неизвестная ошибка'), 'err', 5000);
+}
+async function startUpdateDownload() {
+  if (updateDownloading) return;
+  if (updateReady) {
+    const r = await api.installUpdate();
+    if (r && r.ok) {
+      $('#updProgress').classList.remove('hidden');
+      $('#updProgressBar').style.width = '100%';
+      $('#updProgressPct').textContent = '100%';
+      $('#updProgressText').textContent = 'Устанавливаем обновление… Лаунчер перезапустится.';
+      $('#updInstall').disabled = true;
+      $('#updLater').disabled = true;
+      $('#updClose').disabled = true;
+    } else {
+      toast('Не удалось запустить установщик: ' + ((r && r.error) || 'ошибка'), 'err', 6000);
+    }
+    return;
+  }
+  if (!updateInfo) return;
+  updateDownloading = true;
+  $('#updProgress').classList.remove('hidden');
+  $('#updProgressBar').style.width = '0%';
+  $('#updProgressPct').textContent = '0%';
+  $('#updProgressText').textContent = 'Загрузка обновления…';
+  $('#updInstall').disabled = true;
+  $('#updLater').disabled = true;
+  $('#updClose').disabled = true;
+  let res;
+  try { res = await api.downloadUpdate(); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  updateDownloading = false;
+  if (res && res.ok) {
+    updateReady = true;
+    $('#updProgressBar').style.width = '100%';
+    $('#updProgressPct').textContent = '100%';
+    $('#updProgressText').textContent = 'Загрузка завершена. Устанавливаем…';
+    const r = await api.installUpdate();
+    if (r && r.ok) {
+      $('#updProgressText').textContent = 'Устанавливаем обновление… Лаунчер перезапустится.';
+      return;
+    }
+    updateReady = true;
+    $('#updProgressText').textContent = 'Загрузка завершена — нажмите «Установить».';
+    $('#updInstall').textContent = 'Установить';
+    $('#updInstall').disabled = false;
+    $('#updLater').disabled = false;
+    $('#updClose').disabled = false;
+    toast('Не удалось запустить установщик: ' + ((r && r.error) || 'ошибка'), 'err', 6000);
+    return;
+  }
+  $('#updProgressText').textContent = 'Ошибка загрузки: ' + ((res && res.error) || 'неизвестная ошибка');
+  $('#updInstall').disabled = false;
+  $('#updInstall').textContent = 'Повторить';
+  $('#updLater').disabled = false;
+  $('#updClose').disabled = false;
+  toast('Не удалось скачать обновление: ' + ((res && res.error) || 'ошибка'), 'err', 6500);
 }
 
 /* ============================================================
@@ -747,64 +946,142 @@ function bind() {
   $('#winMax').addEventListener('click', () => api.maximize());
   $('#winClose').addEventListener('click', () => api.close());
 
-  // nav
-  $$('#nav .nav-item').forEach((b) => b.addEventListener('click', () => showPage(b.dataset.page)));
-  $('#sideAcc').addEventListener('click', () => showPage('accounts'));
+  // topbar
+  $('#btnAddons').addEventListener('click', () => openModal('ovAddons'));
+  $('#btnConsole').addEventListener('click', () => openModal('ovConsole'));
+  $('#btnSettings').addEventListener('click', () => openModal('ovSettings'));
+  $('#btnLang').addEventListener('click', () => toast('Язык интерфейса: Русский'));
 
-  // play
-  $('#playBtn').addEventListener('click', () => startPlay());
-  $('#openGameDir').addEventListener('click', () => api.openGameDir());
-  $('#gotoVersions').addEventListener('click', () => showPage('versions'));
-  $('#addVersionBtn').addEventListener('click', () => showPage('versions'));
-  $('#clearGameLog').addEventListener('click', () => { game.log = []; renderPlay(); });
-  $('#profilesList').addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-pact]');
-    if (!btn) return;
-    const id = btn.dataset.pid;
-    if (btn.dataset.pact === 'select') {
-      S = await api.selectProfile(id);
-      renderPlay();
-      renderSidebar();
-      refreshInstalled();
-      updateModsContext();
-      toast('Профиль выбран: ' + (activeProfile() ? activeProfile().name : ''), 'info');
-    } else if (btn.dataset.pact === 'play') {
-      if (S.config.activeProfileId !== id) S = await api.selectProfile(id);
-      renderPlay();
-      startPlay(id);
-    } else if (btn.dataset.pact === 'remove') {
-      const p = S.config.profiles.find((x) => x.id === id);
-      if (!p) return;
-      if (!confirm(`Удалить профиль «${p.name}» вместе с файлами (моды, настройки, сохранения профиля)?`)) return;
-      S = await api.removeProfile(id);
-      renderPlay();
-      renderSidebar();
-      refreshInstalled();
-      updateModsContext();
-      toast('Профиль удалён');
+  // main launch card
+  $('#accDDBtn').addEventListener('click', () => {
+    $('#verDDMenu').classList.add('hidden');
+    $('#accDDMenu').classList.toggle('hidden');
+  });
+  $('#verDDBtn').addEventListener('click', () => {
+    $('#accDDMenu').classList.add('hidden');
+    $('#verDDMenu').classList.toggle('hidden');
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#accDD')) $('#accDDMenu').classList.add('hidden');
+    if (!e.target.closest('#verDD')) $('#verDDMenu').classList.add('hidden');
+  });
+  $('#accDDMenu').addEventListener('click', async (e) => {
+    const item = e.target.closest('.dd-item[data-aid]');
+    if (!item) return;
+    $('#accDDMenu').classList.add('hidden');
+    S = await api.selectAccount(item.dataset.aid);
+    renderAll();
+    refreshInstalled();
+  });
+  $('#verDDMenu').addEventListener('click', async (e) => {
+    const item = e.target.closest('.dd-item[data-pid]');
+    if (!item) return;
+    $('#verDDMenu').classList.add('hidden');
+    S = await api.selectProfile(item.dataset.pid);
+    renderAll();
+    refreshInstalled();
+  });
+  $('#accAddBtn').addEventListener('click', () => openModal('ovAccounts'));
+  $('#accDelBtn').addEventListener('click', async () => {
+    const acc = activeAccount();
+    if (!acc) return;
+    if (!confirm(`Удалить аккаунт «${acc.name}»?`)) return;
+    S = await api.removeAccount(acc.id);
+    renderAll();
+    refreshInstalled();
+    toast('Аккаунт удалён');
+  });
+  $('#verAddBtn').addEventListener('click', openVersionsModal);
+  $('#verFolderBtn').addEventListener('click', () => api.openGameDir());
+  $('#verDelBtn').addEventListener('click', async () => {
+    const p = activeProfile();
+    if (!p) return;
+    if (!confirm(`Удалить версию «${p.name}» вместе с файлами (моды, настройки, сохранения)?`)) return;
+    S = await api.removeProfile(p.id);
+    renderAll();
+    refreshInstalled();
+    toast('Версия удалена');
+  });
+  $('#playBtn').addEventListener('click', startPlay);
+
+  // modal common close
+  document.addEventListener('click', (e) => {
+    const closer = e.target.closest('[data-close]');
+    if (closer) {
+      closeModal(closer.dataset.close);
+      return;
+    }
+    const ov = e.target.closest('.overlay');
+    if (ov && e.target === ov) {
+      if (ov.id === 'ovUpdate') {
+        if (updateDownloading) return;
+        updateDismissed = true;
+      }
+      closeModal(ov.id);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeTopModal();
+    if (e.key === 'Enter') {
+      if (!$('#ovAccounts').classList.contains('hidden')) {
+        if (!$('#accPaneOffline').classList.contains('hidden') && document.activeElement === $('#offlineNick')) addOfflineAccount();
+        else if (!$('#accPaneMicrosoft').classList.contains('hidden') && document.activeElement === $('#msClientId')) $('#msStart').click();
+      } else if (!$('#ovUrl').classList.contains('hidden') && document.activeElement === $('#modUrlInput')) {
+        $('#modUrlInstall').click();
+      }
     }
   });
 
-  // versions
-  $('#vTypeSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('.seg-item');
-    if (!b || b.dataset.vtype === versions.type) return;
-    versions.type = b.dataset.vtype;
-    $$('#vTypeSeg .seg-item').forEach((x) => x.classList.toggle('active', x === b));
-    loadVersions();
+  // accounts modal
+  $('#accTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-tab');
+    if (b) setAccTab(b.dataset.atab);
   });
-  let searchTimer = null;
+  $('#offlineAdd').addEventListener('click', addOfflineAccount);
+  $('#msStart').addEventListener('click', async () => {
+    if (msAuth.active) {
+      await api.cancelMicrosoft();
+      msAuth.active = false;
+      msAuth.status = '';
+      renderMsBox();
+      toast('Вход отменён');
+      return;
+    }
+    const clientId = $('#msClientId').value.trim();
+    if (!clientId) { toast('Укажите Azure Client ID для входа Microsoft', 'err'); return; }
+    let res;
+    try { res = await api.startMicrosoft(clientId); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+    if (res.ok) {
+      msAuth.active = true;
+      msAuth.code = res.data.user_code;
+      msAuth.uri = res.data.verification_uri || 'https://microsoft.com/link';
+      msAuth.status = 'Ожидаем подтверждение в браузере…';
+      msAuth.statusKind = '';
+      renderMsBox();
+      try { S = await api.state(); } catch (_) {}
+      try { await api.openExternal(msAuth.uri); } catch (_) {}
+    } else {
+      toast(res.error || 'Ошибка входа Microsoft', 'err', 6000);
+    }
+  });
+  $('#msOpenLink').addEventListener('click', () => api.openExternal(msAuth.uri || 'https://microsoft.com/link'));
+
+  // versions modal
+  let vSearchTimer = null;
   $('#vSearch').addEventListener('input', () => {
-    clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => {
+    clearTimeout(vSearchTimer);
+    vSearchTimer = setTimeout(() => {
       versions.query = $('#vSearch').value.trim();
       loadVersions();
     }, 280);
   });
+  $('#vRefresh').addEventListener('click', () => { loadVersions(); });
   $('#vList').addEventListener('click', (e) => {
     const row = e.target.closest('.v-row');
     if (!row) return;
     versions.selected = row.dataset.vid;
+    versions.loaders = [];
+    versions.loaderVersion = '';
     onVersionSelected();
   });
   $('#vList').addEventListener('keydown', (e) => {
@@ -813,6 +1090,8 @@ function bind() {
     if (!row) return;
     e.preventDefault();
     versions.selected = row.dataset.vid;
+    versions.loaders = [];
+    versions.loaderVersion = '';
     onVersionSelected();
   });
   $('#loaderGrid').addEventListener('click', async (e) => {
@@ -837,30 +1116,48 @@ function bind() {
   });
   $('#installBtn').addEventListener('click', doInstall);
 
-  // mods
+  // addons
+  $('#addonsTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-tab');
+    if (b) setAddonsTab(b.dataset.atab);
+  });
   $('#modsSourceSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('.seg-item');
+    const b = e.target.closest('button[data-source]');
     if (!b || b.dataset.source === modsState.source) return;
     modsState.source = b.dataset.source;
-    $$('#modsSourceSeg .seg-item').forEach((x) => x.classList.toggle('active', x === b));
-    if (modsState.results.length || modsState.query) runModsSearch();
-    updateModsContext();
+    syncAddonControls();
+    runModsSearch();
   });
   $('#modsTypeSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('.seg-item');
+    const b = e.target.closest('button[data-mtype]');
     if (!b || b.dataset.mtype === modsState.type) return;
     modsState.type = b.dataset.mtype;
-    $$('#modsTypeSeg .seg-item').forEach((x) => x.classList.toggle('active', x === b));
-    updateModsContext();
-    if (modsState.results.length || modsState.query) runModsSearch();
+    if (modsState.type === 'modpack') modsState.category = '';
+    syncAddonControls();
+    runModsSearch();
   });
-  $('#modsSearchBtn').addEventListener('click', runModsSearch);
+  $('#catPills').addEventListener('click', (e) => {
+    const b = e.target.closest('.cat-pill');
+    if (!b || (b.dataset.cat || '') === (modsState.category || '')) return;
+    modsState.category = b.dataset.cat || '';
+    syncAddonControls();
+    if (modsState.tab !== 'catalog') setAddonsTab('catalog');
+    runModsSearch();
+  });
+  let modsSearchTimer = null;
+  $('#modsQuery').addEventListener('input', () => {
+    clearTimeout(modsSearchTimer);
+    modsSearchTimer = setTimeout(() => { if (modsState.tab === 'catalog') runModsSearch(); }, 450);
+  });
   $('#modsQuery').addEventListener('keydown', (e) => { if (e.key === 'Enter') runModsSearch(); });
-  $('#modsInstallFile').addEventListener('click', installModpackFromFile);
+  $('#modsSearchBtn').addEventListener('click', runModsSearch);
+  $('#modsRefreshBtn').addEventListener('click', () => {
+    if (modsState.tab === 'installed') refreshInstalled(); else runModsSearch();
+  });
   $('#modsGrid').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-install]');
     if (!b) return;
-    installModById(b.dataset.install, b.dataset.itype);
+    installModById(b.dataset.install, b.dataset.itype, b.dataset.isource);
   });
   $('#modsInstalled').addEventListener('click', async (e) => {
     const b = e.target.closest('button[data-rmmod]');
@@ -871,119 +1168,85 @@ function bind() {
       await refreshInstalled();
     } else toast('Не удалось удалить: ' + res.error, 'err');
   });
-
-  // accounts
-  const addOffline = async () => {
-    const nick = $('#offlineNick').value.trim();
-    if (!/^[A-Za-z0-9_]{3,16}$/.test(nick)) { toast('Никнейм: 3–16 символов, только латинские буквы, цифры и _', 'err'); return; }
-    const res = await api.addOfflineAccount(nick);
-    if (res.ok) {
-      S = res.state;
-      $('#offlineNick').value = '';
-      renderAccounts();
-      renderSidebar();
-      renderPlay();
-      toast('Профиль добавлен: ' + res.data.name, 'ok');
-    } else toast(res.error || 'Ошибка', 'err');
-  };
-  $('#offlineAdd').addEventListener('click', addOffline);
-  $('#offlineNick').addEventListener('keydown', (e) => { if (e.key === 'Enter') addOffline(); });
-  const lmuLogin = async () => {
-    const email = $('#lmuEmail').value.trim();
-    const password = $('#lmuPassword').value;
-    if (!email || !password) { toast('Введите email и пароль LymuCloud', 'err'); return; }
-    const btn = $('#lmuLogin');
-    if (btn.disabled) return;
-    btn.disabled = true;
-    btn.textContent = 'Вход…';
-    let res;
-    try {
-      res = await api.loginLymu(email, password);
-    } catch (e) {
-      res = { ok: false, error: String(e && e.message || e) };
-    }
-    btn.disabled = false;
-    btn.textContent = 'Войти';
-    if (res.ok) {
-      S = res.state;
-      $('#lmuPassword').value = '';
-      renderAccounts();
-      renderSidebar();
-      renderPlay();
-      toast('Вход выполнен: ' + res.data.name, 'ok');
-    } else {
-      toast('Не удалось войти: ' + res.error, 'err', 5500);
-    }
-  };
-  $('#lmuLogin').addEventListener('click', lmuLogin);
-  $('#lmuPassword').addEventListener('keydown', (e) => { if (e.key === 'Enter') lmuLogin(); });
-  $('#msStart').addEventListener('click', async () => {
-    if (msAuth.active) {
-      await api.cancelMicrosoft();
-      msAuth.active = false;
-      msAuth.status = '';
-      renderMsBox();
-      toast('Вход отменён');
-      return;
-    }
-    const clientId = $('#msClientId').value.trim();
-    if (!clientId) { toast('Укажите Azure Client ID для входа Microsoft', 'err'); return; }
-    const res = await api.startMicrosoft(clientId);
-    if (res.ok) {
-      msAuth.active = true;
-      msAuth.code = res.data.user_code;
-      msAuth.uri = res.data.verification_uri || 'https://microsoft.com/link';
-      msAuth.status = 'Ожидаем подтверждение в браузере…';
-      msAuth.statusKind = '';
-      renderMsBox();
-      try { await api.openExternal(msAuth.uri); } catch (_) {}
-    } else {
-      toast(res.error || 'Ошибка входа Microsoft', 'err', 6000);
-    }
+  $('#addonByFile').addEventListener('click', installModpackFromFile);
+  $('#addonByUrl').addEventListener('click', () => {
+    openModal('ovUrl');
+    setTimeout(() => { const inp = $('#modUrlInput'); if (inp) inp.focus(); }, 60);
   });
-  $('#msOpenLink').addEventListener('click', () => api.openExternal(msAuth.uri || 'https://microsoft.com/link'));
-  $('#accList').addEventListener('click', async (e) => {
-    const b = e.target.closest('button[data-aact]');
-    if (!b) return;
-    const id = b.dataset.aid;
-    if (b.dataset.aact === 'select') {
-      S = await api.selectAccount(id);
-      renderAccounts();
-      renderSidebar();
-      renderPlay();
-      toast('Аккаунт: ' + (activeAccount() ? activeAccount().name : ''));
-    } else if (b.dataset.aact === 'remove') {
-      S = await api.removeAccount(id);
-      renderAccounts();
-      renderSidebar();
-      renderPlay();
-      toast('Аккаунт удалён');
-    }
+  $('#modUrlInstall').addEventListener('click', async () => {
+    const link = $('#modUrlInput').value.trim();
+    if (!link) { toast('Вставьте ссылку на мод или модпак', 'err'); return; }
+    $('#modUrlInstall').disabled = true;
+    let res;
+    try { res = await api.resolveModUrl(link); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+    $('#modUrlInstall').disabled = false;
+    if (!res.ok) { toast(res.error || 'Не удалось распознать ссылку', 'err', 5500); return; }
+    $('#modUrlInput').value = '';
+    closeModal('ovUrl');
+    if (modalStack.includes('ovAddons')) setAddonsTab('catalog');
+    await installModById(res.data.id, res.data.type, res.data.source);
   });
 
   // settings
-  const bindRange = (numId, rangeId) => {
-    const num = $('#' + numId);
-    const range = $('#' + rangeId);
-    range.addEventListener('input', () => { num.value = range.value; });
-    num.addEventListener('input', () => {
-      const v = Number(num.value);
-      if (!Number.isNaN(v)) range.value = Math.min(Number(range.max), Math.max(Number(range.min), v));
-    });
-  };
-  bindRange('setMinRam', 'setMinRamRange');
-  bindRange('setMaxRam', 'setMaxRamRange');
+  $('#settingsTabs').addEventListener('click', (e) => {
+    const b = e.target.closest('.seg-tab');
+    if (!b) return;
+    const tab = b.dataset.stab;
+    $$('#settingsTabs .seg-tab').forEach((x) => x.classList.toggle('active', x === b));
+    $('#setPaneGame').classList.toggle('hidden', tab !== 'game');
+    $('#setPaneWindow').classList.toggle('hidden', tab !== 'window');
+    $('#setPaneVersions').classList.toggle('hidden', tab !== 'versions');
+  });
+  $('#setAutoMemory').addEventListener('click', async () => {
+    const st = S.config.settings;
+    if (st.autoMemory !== false) {
+      const cur = Math.max(1024, Math.min(32768, Number(S.autoMemoryMb) || 4096));
+      await saveSettingsPatch({ autoMemory: false, maxRamMb: cur });
+    } else {
+      await saveSettingsPatch({ autoMemory: true });
+    }
+  });
+  $('#setMaxRamRange').addEventListener('input', (e) => {
+    $('#memVal').textContent = e.target.value + ' МБ';
+  });
+  $('#setMaxRamRange').addEventListener('change', (e) => {
+    saveSettingsPatch({ autoMemory: false, maxRamMb: Number(e.target.value) || 4096 });
+  });
+  $('#aikarBtn').addEventListener('click', async () => {
+    $('#setJvmArgs').value = AIKAR_FLAGS;
+    await saveSettingsPatch({ jvmArgs: AIKAR_FLAGS });
+    toast('Флаги Aikar\'s Flags применены', 'ok');
+  });
+  $('#setJvmArgs').addEventListener('change', (e) => saveSettingsPatch({ jvmArgs: e.target.value }));
   $('#setJavaPick').addEventListener('click', async () => {
     const file = await api.pickFile({ filters: [{ name: 'Java', extensions: ['exe', ''] }, { name: 'Все файлы', extensions: ['*'] }] });
-    if (file) $('#setJavaPath').value = file;
+    if (file) { $('#setJavaPath').value = file; await saveSettingsPatch({ javaPath: file }); }
   });
-  $('#setJavaClear').addEventListener('click', () => { $('#setJavaPath').value = ''; });
-  $('#setGameDirPick').addEventListener('click', async () => {
-    const dir = await api.pickDir();
-    if (dir) $('#setGameDir').value = dir;
+  $('#setJavaClear').addEventListener('click', async () => {
+    $('#setJavaPath').value = '';
+    await saveSettingsPatch({ javaPath: '' });
   });
-  $('#setGameDirClear').addEventListener('click', () => { $('#setGameDir').value = ''; });
-  $('#saveSettings').addEventListener('click', saveSettingsFromForm);
+  $('#setAfterLaunch').addEventListener('change', (e) => saveSettingsPatch({ afterLaunch: e.target.value }));
+  $('#setSpeedLimit').addEventListener('change', (e) => saveSettingsPatch({ speedLimitKb: Math.max(0, Number(e.target.value) || 0) }));
+  $('#setWidth').addEventListener('change', (e) => saveSettingsPatch({ width: Number(e.target.value) || 854 }));
+  $('#setHeight').addEventListener('change', (e) => saveSettingsPatch({ height: Number(e.target.value) || 480 }));
+  $('#setFullscreen').addEventListener('click', () => saveSettingsPatch({ fullscreen: !S.config.settings.fullscreen }));
+  const onVersionSetting = async (key, value) => {
+    resetVersionsCache();
+    await saveSettingsPatch({ [key]: value });
+  };
+  $('#setShowReleases').addEventListener('click', () => onVersionSetting('showReleases', !(S.config.settings.showReleases !== false)));
+  $('#setShowSnapshots').addEventListener('click', () => onVersionSetting('showSnapshots', !S.config.settings.showSnapshots));
+  $('#setShowOld').addEventListener('click', () => onVersionSetting('showOld', !S.config.settings.showOld));
+  $('#checkUpdatesBtn').addEventListener('click', () => checkUpdates(false));
+
+  // console
+  $('#clearGameLog').addEventListener('click', () => { game.log = []; renderConsole(); });
+
+  // update modal
+  $('#updLater').addEventListener('click', () => { if (updateDownloading) return; updateDismissed = true; closeModal('ovUpdate'); });
+  $('#updClose').addEventListener('click', () => { if (updateDownloading) return; updateDismissed = true; closeModal('ovUpdate'); });
+  $('#updInstall').addEventListener('click', startUpdateDownload);
 }
 
 /* ============================================================
@@ -1006,29 +1269,24 @@ function setupListeners() {
     const text = String(ev.text).replace(/\r/g, '');
     const parts = text.split('\n').filter((l) => l.length);
     for (const l of parts) game.log.push(l);
-    if (game.log.length > 800) game.log = game.log.slice(-800);
-    if (page === 'play') {
-      const logEl = $('#gameLog');
-      if (logEl) {
-        logEl.textContent = game.log.join('\n');
-        logEl.scrollTop = logEl.scrollHeight;
-      }
-    }
+    if (game.log.length > 1000) game.log = game.log.slice(-1000);
+    renderConsole();
   });
   api.onGameState((st) => {
     if (!st) return;
     game.status = st.status;
     game.message = st.message || '';
     if (st.pid) game.pid = st.pid;
+    if (st.state) S = st.state;
+    else if (st.stats && S) S.stats = st.stats;
     if (st.status === 'exited') toast(st.message || 'Игра закрыта');
     if (st.status === 'error') toast(st.message || 'Ошибка запуска', 'err', 5500);
-    renderPlay();
+    renderAll();
+    if (st.status === 'exited' || st.status === 'error') refreshInstalled();
   });
   api.onModsLog((ev) => {
     if (!ev || ev.text == null) return;
-    modsState.log.push(String(ev.text));
-    if (modsState.log.length > 300) modsState.log = modsState.log.slice(-300);
-    if (page === 'mods') renderModsLog();
+    if (modsState.installingId) setAddonStatus(String(ev.text), '');
   });
   api.onAuthMs((ev) => {
     if (!ev) return;
@@ -1047,9 +1305,9 @@ function setupListeners() {
       msAuth.active = false;
       msAuth.status = '';
       if (ev.state) S = ev.state;
-      renderAccounts();
-      renderSidebar();
-      renderPlay();
+      renderAll();
+      refreshInstalled();
+      if (modalStack.includes('ovAccounts')) closeModal('ovAccounts');
       toast('Вход выполнен: ' + (ev.account ? ev.account.name : 'Microsoft'), 'ok');
     } else if (ev.stage === 'error') {
       msAuth.active = false;
@@ -1057,6 +1315,18 @@ function setupListeners() {
       msAuth.statusKind = 'err';
       renderMsBox();
       toast('Microsoft: ' + (ev.error || 'Ошибка входа'), 'err', 6500);
+    }
+  });
+  api.onUpdateProgress((p) => {
+    if (!p) return;
+    const bar = $('#updProgressBar');
+    const pct = $('#updProgressPct');
+    const txt = $('#updProgressText');
+    if (bar) bar.style.width = (p.pct != null ? p.pct : 30) + '%';
+    if (pct) pct.textContent = p.pct != null ? p.pct + '%' : '';
+    if (txt) {
+      const mb = p.total ? `${(p.received / 1048576).toFixed(1)} / ${(p.total / 1048576).toFixed(1)} МБ` : `${((p.received || 0) / 1048576).toFixed(1)} МБ`;
+      txt.textContent = 'Загрузка обновления… ' + mb;
     }
   });
 }
@@ -1068,17 +1338,13 @@ async function init() {
   S = await api.state();
   bind();
   setupListeners();
-  renderSidebar();
-  renderPlay();
-  renderAccounts();
-  renderSettings();
-  updateModsContext();
+  renderAll();
   refreshInstalled();
-  // Preload version manifest in background
-  loadVersions().catch(() => {});
+  setTimeout(() => checkUpdates(true), 900);
+  setInterval(() => { if (!updateDownloading && !updateDismissed) checkUpdates(true); }, 30 * 60 * 1000);
 }
 
 init().catch((e) => {
   console.error(e);
-  document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:12px;bottom:12px;color:#f87171;font:12px monospace;z-index:9999">Ошибка запуска интерфейса: ${String(e && e.message || e)}</div>`);
+  document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:12px;bottom:12px;color:#f87171;font:12px monospace;z-index:9999">Ошибка запуска интерфейса: ${esc(String((e && e.message) || e))}</div>`);
 });

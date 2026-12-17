@@ -1,0 +1,172 @@
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { Readable, Transform } = require('stream');
+const { pipeline } = require('stream/promises');
+const { spawn } = require('child_process');
+const { app } = require('electron');
+
+const DEFAULT_UPDATE_URL = 'https://launcher.lymucloud.ru/updates.json';
+const DEFAULT_DOWNLOAD_URL = 'https://launcher.lymucloud.ru/download/LymuCloudLauncher-Setup.exe';
+
+function updateUrl() {
+  return process.env.LC_UPDATE_URL || DEFAULT_UPDATE_URL;
+}
+
+function userAgent() {
+  return `LymuCloudLauncher/${app.getVersion()} (+https://launcher.lymucloud.ru)`;
+}
+
+function compareVersions(a, b) {
+  const pa = String(a || '').replace(/^v/i, '').split(/[.\-+]/);
+  const pb = String(b || '').replace(/^v/i, '').split(/[.\-+]/);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const x = pa[i] == null ? '0' : pa[i];
+    const y = pb[i] == null ? '0' : pb[i];
+    const nx = /^\d+$/.test(x) ? parseInt(x, 10) : null;
+    const ny = /^\d+$/.test(y) ? parseInt(y, 10) : null;
+    if (nx != null && ny != null) {
+      if (nx !== ny) return nx > ny ? 1 : -1;
+    } else if (x !== y) {
+      return x > y ? 1 : -1;
+    }
+  }
+  return 0;
+}
+
+async function checkForUpdates() {
+  const base = updateUrl();
+  const url = base + (base.includes('?') ? '&' : '?') + 't=' + Date.now();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 12000);
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': userAgent(), Accept: 'application/json', 'Cache-Control': 'no-cache' },
+      signal: ctrl.signal,
+      cache: 'no-store'
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const latest = String((data && data.version) || '').trim();
+    if (!latest) throw new Error('В файле обновлений не указана версия');
+    const current = app.getVersion();
+    const available = compareVersions(latest, current) > 0;
+    let downloadUrl = String((data && data.url) || DEFAULT_DOWNLOAD_URL).trim();
+    if (!/^https?:\/\//i.test(downloadUrl)) downloadUrl = DEFAULT_DOWNLOAD_URL;
+    return {
+      available,
+      currentVersion: current,
+      version: latest,
+      url: downloadUrl,
+      sha256: String((data && data.sha256) || '').trim().toLowerCase(),
+      notes: String((data && (data.notes || data.changelog)) || '').trim(),
+      publishedAt: String((data && data.publishedAt) || '')
+    };
+  } catch (e) {
+    if (e && (e.name === 'AbortError' || e.name === 'TimeoutError')) throw new Error('Сервер обновлений не ответил вовремя');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let pendingUpdate = null;
+let downloading = false;
+
+function updateDir() {
+  const dir = path.join(app.getPath('temp'), 'lymucloud-launcher-update');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+async function downloadUpdate(info, onProgress) {
+  if (!info || !info.url) throw new Error('Нет данных об обновлении');
+  if (downloading) throw new Error('Обновление уже скачивается');
+  downloading = true;
+  const dir = updateDir();
+  const safeVer = String(info.version || 'new').replace(/[^A-Za-z0-9._-]/g, '_');
+  const dest = path.join(dir, `LymuCloudLauncher-Setup-${safeVer}.exe`);
+  const tmp = dest + '.part';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15 * 60 * 1000);
+  const report = (p) => { try { onProgress && onProgress(p); } catch (_) {} };
+  try {
+    // Убираем старые скачанные установщики
+    try {
+      for (const f of fs.readdirSync(dir)) {
+        if (f !== path.basename(dest) && f !== path.basename(tmp)) {
+          try { fs.unlinkSync(path.join(dir, f)); } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    const res = await fetch(info.url, {
+      headers: { 'User-Agent': userAgent() },
+      signal: ctrl.signal,
+      redirect: 'follow'
+    });
+    if (!res.ok || !res.body) throw new Error('Не удалось скачать обновление (HTTP ' + res.status + ')');
+    const total = Number(res.headers.get('content-length')) || 0;
+    let received = 0;
+    let lastEmit = 0;
+    const hash = crypto.createHash('sha256');
+    report({ pct: 0, received: 0, total });
+    const meter = new Transform({
+      transform(chunk, _enc, cb) {
+        received += chunk.length;
+        hash.update(chunk);
+        const now = Date.now();
+        if (now - lastEmit > 150) {
+          lastEmit = now;
+          const pct = total ? Math.min(99, Math.round((received / total) * 100)) : null;
+          report({ pct, received, total });
+        }
+        cb(null, chunk);
+      }
+    });
+    await pipeline(Readable.fromWeb(res.body), meter, fs.createWriteStream(tmp));
+    if (info.sha256) {
+      const actual = hash.digest('hex').toLowerCase();
+      if (actual !== info.sha256) {
+        throw new Error('Скачанный файл повреждён (контрольная сумма не совпала)');
+      }
+    }
+    if (!fs.existsSync(tmp) || fs.statSync(tmp).size < 1024) throw new Error('Скачанный установщик пуст');
+    fs.renameSync(tmp, dest);
+    pendingUpdate = { file: dest, version: info.version };
+    report({ pct: 100, received, total: total || received });
+    return { ok: true, version: info.version, size: fs.statSync(dest).size };
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    if (e && (e.name === 'AbortError' || e.name === 'TimeoutError')) throw new Error('Загрузка обновления заняла слишком много времени');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+    downloading = false;
+  }
+}
+
+function installUpdate() {
+  if (!pendingUpdate || !fs.existsSync(pendingUpdate.file)) {
+    throw new Error('Обновление ещё не скачано');
+  }
+  const file = pendingUpdate.file;
+  if (process.platform === 'win32') {
+    const esc = file.replace(/'/g, "''");
+    const command = `Start-Sleep -Milliseconds 1800; Start-Process -FilePath '${esc}' -ArgumentList '/S'`;
+    const ps = spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', command], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    ps.unref();
+  } else {
+    const p = spawn(file, ['/S'], { detached: true, stdio: 'ignore' });
+    p.unref();
+  }
+  setTimeout(() => { try { app.quit(); } catch (_) {} }, 500);
+  return true;
+}
+
+module.exports = { checkForUpdates, downloadUpdate, installUpdate, compareVersions };

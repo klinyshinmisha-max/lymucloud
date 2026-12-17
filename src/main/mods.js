@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { Readable } = require('stream');
 const { pipeline } = require('stream/promises');
 const AdmZip = require('adm-zip');
+const { pacedStream } = require('./downloader');
 
 const UA = 'LymuCloudLauncher/1.0.0 (+https://launcher.lymucloud.ru)';
 const MR = 'https://api.modrinth.com/v2';
@@ -66,7 +67,7 @@ async function downloadFile(url, dest, log, opts = {}) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: ctrl.signal, redirect: 'follow' });
     if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
-    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+    await pipeline(pacedStream(res.body), fs.createWriteStream(tmp));
     if (opts.sha1) {
       const h = await sha1File(tmp);
       if (h.toLowerCase() !== String(opts.sha1).toLowerCase()) throw new Error('Файл повреждён (не совпала контрольная сумма)');
@@ -115,13 +116,14 @@ function extractOverrides(zip, prefix, destDir, log) {
   if (count) log && log(`Распаковано файлов из сборки: ${count}`);
 }
 
-function searchModrinth({ query, type = 'mod', mcVersion, loader }) {
+function searchModrinth({ query, type = 'mod', mcVersion, loader, category }) {
   const isPack = type === 'modpack';
   const facets = [[`project_type:${type}`]];
   // Модпаки создают собственный профиль, поэтому их поиск не зависит от активного профиля.
   if (!isPack && mcVersion) facets.push([`versions:${mcVersion}`]);
   const l = mrLoader(loader);
   if (!isPack && l && mcVersion) facets.push([`categories:${l}`]);
+  if (category && !isPack) facets.push([`categories:${category}`]);
   const url = `${MR}/search?query=${encodeURIComponent(query || '')}&limit=20&index=relevance&facets=${encodeURIComponent(JSON.stringify(facets))}`;
   return fetchJson(url).then((data) => (data.hits || []).map((h) => ({
     source: 'modrinth',
@@ -447,6 +449,39 @@ function removeProfileMod(profile, baseDir, fileName) {
   return true;
 }
 
+// Разбор ссылки на мод/модпак Modrinth или CurseForge.
+async function resolveModUrl(link) {
+  let url;
+  try {
+    url = new URL(String(link || '').trim());
+  } catch (_) {
+    throw new Error('Некорректная ссылка');
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (host === 'modrinth.com') {
+    const m = url.pathname.match(/^\/(mod|plugin|modpack|datapack)\/([^/?#]+)/i);
+    if (!m) throw new Error('Не удалось распознать ссылку Modrinth');
+    return { source: 'modrinth', id: m[2], type: m[1].toLowerCase() === 'modpack' ? 'modpack' : 'mod' };
+  }
+  if (host === 'curseforge.com') {
+    const m = url.pathname.match(/^\/minecraft\/(mc-mods|modpacks|bukkit-plugins|worlds|texture-packs|customization)\/([^/?#]+)/i);
+    if (!m) throw new Error('Не удалось распознать ссылку CurseForge');
+    const isPack = m[1].toLowerCase() === 'modpacks';
+    const params = new URLSearchParams({
+      gameId: '432',
+      classId: isPack ? '4471' : '6',
+      slug: m[2],
+      pageSize: '5',
+      index: '0'
+    });
+    const data = await fetchJson(`${CF}/mods/search?${params.toString()}`);
+    const found = (data.data || []).find((x) => String(x.slug || '').toLowerCase() === m[2].toLowerCase()) || (data.data || [])[0];
+    if (!found) throw new Error('Мод или сборка с такой ссылкой не найдены на CurseForge');
+    return { source: 'curseforge', id: String(found.id), type: isPack ? 'modpack' : 'mod' };
+  }
+  throw new Error('Поддерживаются ссылки modrinth.com и curseforge.com');
+}
+
 module.exports = {
   searchModrinth,
   searchCurseForge,
@@ -455,5 +490,6 @@ module.exports = {
   installCurseForgeZipFile,
   installMrpackFile,
   listProfileMods,
-  removeProfileMod
+  removeProfileMod,
+  resolveModUrl
 };

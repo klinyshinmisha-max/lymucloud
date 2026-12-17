@@ -82,6 +82,9 @@ async function listVersions(baseDir, opts = {}) {
     latest: manifest.latest,
     versions: (manifest.versions || [])
       .filter((v) => {
+        if (opts.releases === false && v.type === 'release') return false;
+        if (opts.snapshots === false && v.type === 'snapshot') return false;
+        if (opts.old === false && v.type.startsWith('old_')) return false;
         if (typeFilter === 'release' && v.type !== 'release') return false;
         if (typeFilter === 'snapshot' && v.type !== 'snapshot') return false;
         if (typeFilter === 'old' && !v.type.startsWith('old_')) return false;

@@ -11,6 +11,39 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+let speedLimitBps = 0;
+let winStart = Date.now();
+let winBytes = 0;
+
+function setSpeedLimit(kbPerSec) {
+  speedLimitBps = Math.max(0, Number(kbPerSec) || 0) * 1024;
+  winStart = Date.now();
+  winBytes = 0;
+}
+
+async function throttleBytes(n) {
+  if (!speedLimitBps) return;
+  const now = Date.now();
+  if (now - winStart >= 1000) {
+    winStart = now;
+    winBytes = 0;
+  }
+  winBytes += n;
+  const targetMs = (winBytes / speedLimitBps) * 1000;
+  const wait = targetMs - (Date.now() - winStart);
+  if (wait > 10) await sleep(Math.min(wait, 5000));
+}
+
+function pacedStream(webBody) {
+  return Readable.from((async function* () {
+    const src = Readable.fromWeb(webBody);
+    for await (const chunk of src) {
+      await throttleBytes(chunk.length);
+      yield chunk;
+    }
+  })());
+}
+
 function sha1File(file) {
   return new Promise((resolve, reject) => {
     const h = crypto.createHash('sha1');
@@ -56,7 +89,7 @@ async function downloadOne(url, dest, opts = {}) {
         redirect: 'follow'
       });
       if (!res.ok || !res.body) throw new Error('HTTP ' + res.status);
-      await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+      await pipeline(pacedStream(res.body), fs.createWriteStream(tmp));
       clearTimeout(timer);
       const st = fs.statSync(tmp);
       if (opts.size != null && opts.size >= 0 && st.size !== opts.size) throw new Error(`size mismatch ${st.size}/${opts.size}`);
@@ -116,4 +149,4 @@ async function downloadQueueRobust(items, concurrency, onProgress, log) {
   return { ok: pending.length === 0, failed };
 }
 
-module.exports = { downloadOne, downloadQueue, downloadQueueRobust, fileMatches, sha1File, sleep, UA };
+module.exports = { downloadOne, downloadQueue, downloadQueueRobust, fileMatches, sha1File, sleep, UA, setSpeedLimit, throttleBytes, pacedStream };

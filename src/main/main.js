@@ -2,17 +2,22 @@
 const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const crypto = require('crypto');
+const os = require('os');
 const store = require('./store');
 const minecraft = require('./minecraft');
 const { ensureJava } = require('./java');
 const auth = require('./auth');
 const mods = require('./mods');
+const updater = require('./updater');
+const downloader = require('./downloader');
 const { Version, MinecraftFolder, launch } = require('@xmcl/core');
 
 let win = null;
 let gameProcess = null;
+let gameStartedAt = 0;
+let gameProfileId = null;
 let msAuthCancelled = false;
+let lastUpdateInfo = null;
 
 const LOADER_LABELS = {
   vanilla: 'Vanilla',
@@ -29,6 +34,50 @@ function send(channel, payload) {
   } catch (_) {}
 }
 
+function clamp(n, min, max, fallback) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return fallback;
+  return Math.max(min, Math.min(max, v));
+}
+
+function autoMemoryMb() {
+  const totalMb = Math.floor(os.totalmem() / 1048576);
+  const half = Math.round((totalMb * 0.5) / 64) * 64;
+  return Math.max(1024, Math.min(8192, half));
+}
+
+function effectiveMaxMemory(cfg) {
+  if (cfg.settings.autoMemory !== false) return autoMemoryMb();
+  return Math.round(clamp(cfg.settings.maxRamMb, 512, 65536, 4096));
+}
+
+function appStats() {
+  const cfg = store.load();
+  let memKb = 0;
+  try {
+    for (const m of app.getAppMetrics()) {
+      memKb += Number(m && m.memory && (m.memory.workingSetSize || m.memory.privateBytes) || 0);
+    }
+  } catch (_) {}
+  if (!memKb) {
+    try { memKb = process.memoryUsage().rss / 1024; } catch (_) {}
+  }
+  const runningMs = gameProcess && gameStartedAt ? Date.now() - gameStartedAt : 0;
+  const profile = activeProfile();
+  const activePlayMs = profile
+    ? (Number(profile.playMs) || 0) + (gameProcess && gameProfileId === profile.id ? runningMs : 0)
+    : 0;
+  return {
+    version: app.getVersion(),
+    memMb: Math.max(1, Math.round(memKb / 1024)),
+    totalPlayMs: Math.max(0, (cfg.stats.totalPlayMs || 0) + runningMs),
+    lastLaunchMs: Number(cfg.stats.lastLaunchMs) || 0,
+    activePlayMs,
+    running: !!gameProcess,
+    pid: gameProcess ? gameProcess.pid : null
+  };
+}
+
 function appState() {
   const cfg = store.load();
   return {
@@ -38,7 +87,11 @@ function appState() {
     version: app.getVersion(),
     platform: process.platform,
     arch: process.arch,
-    loaders: LOADER_LABELS
+    loaders: LOADER_LABELS,
+    stats: appStats(),
+    effectiveMemoryMb: effectiveMaxMemory(cfg),
+    autoMemoryMb: autoMemoryMb(),
+    totalRamMb: Math.floor(os.totalmem() / 1048576)
   };
 }
 
@@ -59,7 +112,7 @@ function createWindow() {
     minWidth: 980,
     minHeight: 640,
     frame: false,
-    backgroundColor: '#050505',
+    backgroundColor: '#08080a',
     show: false,
     title: 'LymuCloud Launcher',
     icon: path.join(__dirname, '..', 'renderer', 'assets', 'logo.png'),
@@ -138,8 +191,8 @@ async function createOrUpdateProfile({ mcVersion, loader = 'vanilla', loaderVers
     createdAt: Date.now()
   };
   const idx = cfg.profiles.findIndex((p) => p.id === id);
-  if (idx >= 0) cfg.profiles[idx] = { ...cfg.profiles[idx], ...profile, createdAt: cfg.profiles[idx].createdAt || Date.now() };
-  else cfg.profiles.unshift(profile);
+  if (idx >= 0) cfg.profiles[idx] = { ...cfg.profiles[idx], ...profile, createdAt: cfg.profiles[idx].createdAt || Date.now(), playMs: cfg.profiles[idx].playMs || 0 };
+  else cfg.profiles.unshift({ ...profile, playMs: 0 });
   cfg.activeProfileId = id;
   store.save();
   const profileDir = path.join(baseDir, 'profiles', id);
@@ -183,8 +236,8 @@ async function handlePlay({ profileId, accountId } = {}) {
   const cfg = store.load();
   const profile = profileId ? cfg.profiles.find((p) => p.id === profileId) : activeProfile();
   let account = accountId ? cfg.accounts.find((a) => a.id === accountId) : activeAccount();
-  if (!profile) throw new Error('Сначала установите версию во вкладке «Версии»');
-  if (!account) throw new Error('Сначала добавьте аккаунт во вкладке «Аккаунты»');
+  if (!profile) throw new Error('Сначала установите версию');
+  if (!account) throw new Error('Сначала добавьте аккаунт (Офлайн или Microsoft)');
   const baseDir = store.baseDir();
   const profileDir = store.profileDir(profile);
   fs.mkdirSync(path.join(profileDir, 'mods'), { recursive: true });
@@ -210,6 +263,8 @@ async function handlePlay({ profileId, accountId } = {}) {
 
   const extraJVMArgs = String(cfg.settings.jvmArgs || '')
     .split(/\s+/).map((s) => s.trim()).filter(Boolean);
+  const maxMemory = effectiveMaxMemory(cfg);
+  const minMemory = Math.min(Number(cfg.settings.minRamMb) || 512, maxMemory);
 
   const opts = {
     version,
@@ -222,8 +277,8 @@ async function handlePlay({ profileId, accountId } = {}) {
     launcherName: 'LymuCloud Launcher',
     launcherBrand: 'LymuCloud',
     gameName: 'Minecraft',
-    minMemory: Number(cfg.settings.minRamMb) || 512,
-    maxMemory: Number(cfg.settings.maxRamMb) || 4096,
+    minMemory,
+    maxMemory,
     extraJVMArgs,
     extraExecOption: { cwd: profileDir, windowsHide: false },
     resolution: {
@@ -234,30 +289,65 @@ async function handlePlay({ profileId, accountId } = {}) {
   };
 
   send('game:state', { status: 'launching', message: 'Запуск Java…' });
+  const launchT0 = Date.now();
   const proc = await launch(opts);
+  const lastLaunchMs = Date.now() - launchT0;
   gameProcess = proc;
-  send('game:state', { status: 'running', pid: proc.pid, message: 'Игра запущена' });
+  gameStartedAt = Date.now();
+  gameProfileId = profile.id;
+  const cfgNow = store.load();
+  cfgNow.stats.lastLaunchMs = lastLaunchMs;
+  store.save();
+  send('game:state', { status: 'running', pid: proc.pid, message: 'Игра запущена', stats: appStats() });
+
+  // Обновляем статистику при завершении игры
+  let finished = false;
+  const finish = (kind, code, message) => {
+    if (finished) return;
+    finished = true;
+    const durationMs = gameStartedAt ? Math.max(0, Date.now() - gameStartedAt) : 0;
+    if (gameProcess === proc) gameProcess = null;
+    gameStartedAt = 0;
+    gameProfileId = null;
+    try {
+      const c = store.load();
+      c.stats.totalPlayMs = Math.max(0, (c.stats.totalPlayMs || 0) + durationMs);
+      const p = c.profiles.find((x) => x.id === profile.id);
+      if (p) p.playMs = (p.playMs || 0) + durationMs;
+      store.save();
+    } catch (_) {}
+    send('game:state', {
+      status: kind,
+      code,
+      message,
+      stats: appStats(),
+      state: appState()
+    });
+  };
 
   if (proc.stdout) proc.stdout.on('data', (d) => log(d.toString('utf8')));
   if (proc.stderr) proc.stderr.on('data', (d) => log(d.toString('utf8')));
   proc.on('error', (err) => {
-    gameProcess = null;
     log('Ошибка процесса: ' + err.message);
-    send('game:state', { status: 'error', message: err.message });
+    finish('error', null, err.message);
   });
   proc.on('exit', (code, signal) => {
-    gameProcess = null;
     log(`Игра завершилась (код ${code}${signal ? ', сигнал ' + signal : ''})`);
-    send('game:state', { status: code === 0 ? 'exited' : 'error', code, message: code === 0 ? 'Игра закрыта' : `Игра завершилась с кодом ${code}` });
+    finish(code === 0 ? 'exited' : 'error', code, code === 0 ? 'Игра закрыта' : `Игра завершилась с кодом ${code}`);
   });
-  if (cfg.settings.closeOnLaunch) {
+
+  const after = cfg.settings.afterLaunch || (cfg.settings.closeOnLaunch ? 'minimize' : 'keep');
+  if (after === 'minimize') {
     try { win && win.minimize(); } catch (_) {}
+  } else if (after === 'close') {
+    setTimeout(() => { try { win && win.close(); } catch (_) {} }, 900);
   }
   return { pid: proc.pid, state: appState() };
 }
 
 function setupIpc() {
   ipcMain.handle('app:state', () => appState());
+  ipcMain.handle('app:stats', () => appStats());
 
   ipcMain.handle('window:minimize', () => { win && win.minimize(); });
   ipcMain.handle('window:maximize', () => {
@@ -274,18 +364,26 @@ function setupIpc() {
   ipcMain.handle('settings:save', (_e, patch) => {
     const cfg = store.load();
     const next = { ...cfg.settings, ...(patch || {}) };
-    next.minRamMb = Math.max(256, Math.min(65536, Number(next.minRamMb) || 512));
-    next.maxRamMb = Math.max(next.minRamMb, Math.min(65536, Number(next.maxRamMb) || 4096));
-    next.width = Math.max(320, Math.min(7680, Number(next.width) || 854));
-    next.height = Math.max(240, Math.min(4320, Number(next.height) || 480));
+    next.autoMemory = next.autoMemory !== false;
+    next.maxRamMb = Math.round(clamp(next.maxRamMb, 512, 65536, 4096));
+    next.minRamMb = Math.round(clamp(next.minRamMb, 256, 65536, 512));
+    if (next.minRamMb > next.maxRamMb) next.minRamMb = Math.min(512, next.maxRamMb);
+    next.width = Math.round(clamp(next.width, 320, 7680, 854));
+    next.height = Math.round(clamp(next.height, 240, 4320, 480));
     next.fullscreen = !!next.fullscreen;
-    next.closeOnLaunch = !!next.closeOnLaunch;
+    next.afterLaunch = ['keep', 'minimize', 'close'].includes(next.afterLaunch) ? next.afterLaunch : 'keep';
+    next.closeOnLaunch = next.afterLaunch !== 'keep';
+    next.speedLimitKb = Math.round(clamp(next.speedLimitKb, 0, 1000000, 0));
+    next.showReleases = next.showReleases !== false;
+    next.showSnapshots = !!next.showSnapshots;
+    next.showOld = !!next.showOld;
     next.gameDir = String(next.gameDir || '').trim();
     next.javaPath = String(next.javaPath || '').trim();
     next.microsoftClientId = String(next.microsoftClientId || '').trim();
     next.jvmArgs = String(next.jvmArgs || '');
     cfg.settings = next;
     store.save();
+    downloader.setSpeedLimit(next.speedLimitKb);
     return appState();
   });
 
@@ -351,7 +449,7 @@ function setupIpc() {
     try {
       return { ok: true, data: await handlePlay(opts || {}) };
     } catch (e) {
-      send('game:state', { status: 'error', message: e.message });
+      send('game:state', { status: 'error', message: e.message, stats: appStats() });
       send('game:log', { text: 'Ошибка: ' + e.message });
       return { ok: false, error: e.message };
     }
@@ -373,11 +471,25 @@ function setupIpc() {
       const profile = activeProfile();
       const mcVersion = (params && params.mcVersion) || (profile && profile.mcVersion) || '';
       const loader = (params && params.loader) || (profile && profile.loader) || 'vanilla';
-      const q = { query: (params && params.query) || '', type: (params && params.type) || 'mod', mcVersion, loader };
+      const q = {
+        query: (params && params.query) || '',
+        type: (params && params.type) || 'mod',
+        mcVersion,
+        loader,
+        category: (params && params.category) || ''
+      };
       const list = params.source === 'curseforge'
         ? await mods.searchCurseForge(q)
         : await mods.searchModrinth(q);
       return { ok: true, data: list, meta: { mcVersion, loader, hasProfile: !!profile } };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('mods:resolveUrl', async (_e, link) => {
+    try {
+      return { ok: true, data: await mods.resolveModUrl(link) };
     } catch (e) {
       return { ok: false, error: e.message };
     }
@@ -455,6 +567,34 @@ function setupIpc() {
     catch (e) { return { ok: false, error: e.message }; }
   });
 
+  // ---------- Updates ----------
+  ipcMain.handle('update:check', async () => {
+    try {
+      const info = await updater.checkForUpdates();
+      lastUpdateInfo = info.available ? info : null;
+      return { ok: true, info };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  ipcMain.handle('update:download', async () => {
+    try {
+      if (!lastUpdateInfo) throw new Error('Обновление не найдено — проверьте обновления ещё раз');
+      const res = await updater.downloadUpdate(lastUpdateInfo, (p) => send('update:progress', p));
+      return { ok: true, data: res };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  ipcMain.handle('update:install', () => {
+    try {
+      updater.installUpdate();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+
   // ---------- Accounts ----------
   ipcMain.handle('accounts:addOffline', (_e, nickname) => {
     try {
@@ -462,21 +602,6 @@ function setupIpc() {
       const acc = auth.makeOfflineAccount(nickname);
       cfg.accounts.push(acc);
       cfg.activeAccountId = acc.id;
-      store.save();
-      return { ok: true, data: acc, state: appState() };
-    } catch (e) {
-      return { ok: false, error: e.message };
-    }
-  });
-
-  ipcMain.handle('accounts:loginLymu', async (_e, { email, password }) => {
-    try {
-      const acc = await auth.loginLymuCloud(email, password);
-      const cfg = store.load();
-      const existing = cfg.accounts.findIndex((a) => a.type === 'lymucloud' && a.email === acc.email);
-      if (existing >= 0) cfg.accounts[existing] = { ...cfg.accounts[existing], ...acc, id: cfg.accounts[existing].id };
-      else cfg.accounts.push(acc);
-      cfg.activeAccountId = existing >= 0 ? cfg.accounts[existing].id : acc.id;
       store.save();
       return { ok: true, data: acc, state: appState() };
     } catch (e) {
@@ -580,6 +705,7 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     store.dataDir();
+    try { downloader.setSpeedLimit(store.load().settings.speedLimitKb); } catch (_) {}
     setupIpc();
     createWindow();
     app.on('activate', () => {

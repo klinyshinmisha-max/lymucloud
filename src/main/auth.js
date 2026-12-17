@@ -47,52 +47,6 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 20000) {
   }
 }
 
-async function loginLymuCloud(email, password) {
-  const cleanEmail = String(email || '').trim();
-  const res = await fetchWithTimeout('https://lymucloud.ru/api/auth/sign-in/email', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      'User-Agent': UA,
-      'Origin': 'https://lymucloud.ru',
-      'Referer': 'https://lymucloud.ru/login'
-    },
-    body: JSON.stringify({ email: cleanEmail, password: String(password || '') })
-  });
-  let json = null;
-  const text = await res.text();
-  try { json = JSON.parse(text); } catch (_) {}
-  if (!res.ok) {
-    const raw = String((json && (json.message || json.error)) || `HTTP ${res.status}`);
-    let msg = raw;
-    if (/invalid email or password/i.test(raw)) msg = 'Неверный email или пароль LymuCloud';
-    else if (/banned/i.test(raw)) msg = 'Аккаунт LymuCloud заблокирован';
-    else if (/too many|rate limit/i.test(raw)) msg = 'Слишком много попыток входа. Попробуйте позже.';
-    else if (res.status >= 500) msg = 'Сервер LymuCloud временно недоступен. Попробуйте позже.';
-    throw new Error(msg);
-  }
-  if (json && json.twoFactorRedirect) {
-    throw new Error('У аккаунта LymuCloud включена двухфакторная аутентификация. Войдите на сайте lymucloud.ru или отключите 2FA для входа из лаунчера.');
-  }
-  const user = (json && json.user) || {};
-  if (!user.id && !user.email) {
-    throw new Error('Сервер LymuCloud вернул неожиданный ответ. Попробуйте позже.');
-  }
-  const name = sanitizeName(user.username || user.name || cleanEmail.split('@')[0]);
-  return {
-    id: newId(),
-    type: 'lymucloud',
-    name,
-    uuid: offlineUuid(name),
-    accessToken: crypto.randomUUID().replace(/-/g, ''),
-    email: user.email || cleanEmail,
-    lymuUserId: user.id || null,
-    lymuName: user.name || user.username || name,
-    createdAt: Date.now()
-  };
-}
-
 async function msDeviceCodeStart(clientId) {
   if (!clientId || !clientId.trim()) {
     throw new Error('Укажите Azure Client ID в настройках (раздел «Аккаунты» или «Настройки»)');
@@ -205,7 +159,6 @@ module.exports = {
   sanitizeName,
   validOfflineName,
   makeOfflineAccount,
-  loginLymuCloud,
   msDeviceCodeStart,
   msPollOnce,
   msExchangeForMinecraft,

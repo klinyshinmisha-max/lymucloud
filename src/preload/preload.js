@@ -10,6 +10,7 @@ const on = (channel, cb) => {
 
 contextBridge.exposeInMainWorld('launcher', {
   state: () => invoke('app:state'),
+  stats: () => invoke('app:stats'),
   minimize: () => invoke('window:minimize'),
   maximize: () => invoke('window:maximize'),
   close: () => invoke('window:close'),
@@ -30,22 +31,27 @@ contextBridge.exposeInMainWorld('launcher', {
   openGameDir: () => invoke('game:openDir'),
 
   searchMods: (params) => invoke('mods:search', params),
+  resolveModUrl: (link) => invoke('mods:resolveUrl', link),
   installMod: (params) => invoke('mods:install', params),
   installModpackFile: () => invoke('modpack:installFile'),
   listMods: () => invoke('mods:list'),
   removeMod: (fileName) => invoke('mods:remove', fileName),
 
   addOfflineAccount: (nickname) => invoke('accounts:addOffline', nickname),
-  loginLymu: (email, password) => invoke('accounts:loginLymu', { email, password }),
   selectAccount: (id) => invoke('accounts:select', id),
   removeAccount: (id) => invoke('accounts:remove', id),
   startMicrosoft: (clientId) => invoke('accounts:microsoftStart', clientId),
   cancelMicrosoft: () => invoke('accounts:microsoftCancel'),
+
+  checkUpdate: () => invoke('update:check'),
+  downloadUpdate: () => invoke('update:download'),
+  installUpdate: () => invoke('update:install'),
 
   onInstallProgress: (cb) => on('install:progress', cb),
   onInstallLog: (cb) => on('install:log', cb),
   onGameLog: (cb) => on('game:log', cb),
   onGameState: (cb) => on('game:state', cb),
   onModsLog: (cb) => on('mods:log', cb),
-  onAuthMs: (cb) => on('auth:ms', cb)
+  onAuthMs: (cb) => on('auth:ms', cb),
+  onUpdateProgress: (cb) => on('update:progress', cb)
 });
