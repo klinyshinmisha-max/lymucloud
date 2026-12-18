@@ -3,6 +3,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { spawn } = require('child_process');
 
 // Меньше памяти: без GPU-композитинга, spare-renderer процесса и с ограниченным V8 heap.
 if (process.platform === 'win32' || process.platform === 'linux') {
@@ -84,26 +85,131 @@ function profileUsesFullscreen(profileDir) {
   }
 }
 
-// v1.0.9: современные версии Minecraft включают «эксклюзивный полный экран» (exclusiveFullscreen),
-// из-за которого монитор реально переключает режим (разрешение/частоту) и рабочий стол «ломается».
-// Если в options.txt профиля этот параметр есть — выключаем его; для новых версий, где он ещё
-// не появился в файле, добавляем его сразу после строки fullscreen (старые версии его игнорируют).
-function patchExclusiveFullscreen(profileDir, mcVersion) {
+// v1.0.10: подготовка настроек игры перед запуском.
+// 1) Если в лаунчере включён «полный экран» — выставляем fullscreen:true в options.txt профиля:
+//    тогда сама игра открывается в полном экране с запуска (режим монитора НЕ переключается — проверено
+//    на живой 1.16.5: окно 0,0 1920×1080, частота/разрешение те же). Если игра уже в полном экране — не трогаем.
+// 2) Эксклюзивный полный экран новых версий (SDL) тоже переключает режим — выключаем.
+function patchProfileOptions(profileDir, mcVersion, wantFullscreen) {
   try {
     const file = path.join(profileDir, 'options.txt');
     if (!fs.existsSync(file)) return;
-    const text = fs.readFileSync(file, 'utf8');
+    let text = fs.readFileSync(file, 'utf8');
+    let changed = false;
+    if (wantFullscreen) {
+      if (/^fullscreen:false\b/m.test(text)) {
+        text = text.replace(/^fullscreen:false\b/m, 'fullscreen:true');
+        changed = true;
+      } else if (!/^fullscreen:/m.test(text)) {
+        text = 'fullscreen:true\n' + text;
+        changed = true;
+      }
+    }
     if (/^exclusiveFullscreen:/m.test(text)) {
       const next = text.replace(/^exclusiveFullscreen:\w+/m, 'exclusiveFullscreen:false');
-      if (next !== text) fs.writeFileSync(file, next);
-      return;
+      if (next !== text) { text = next; changed = true; }
+    } else {
+      const m = String(mcVersion || '').match(/^(\d+)\.(\d+)/);
+      const major = m ? Number(m[1]) : 0;
+      const minor = m ? Number(m[2]) : 0;
+      const modern = major >= 2 || (major === 1 && minor >= 21);
+      if (modern && /^fullscreen:/m.test(text)) {
+        text = text.replace(/^(fullscreen:\w+)$/m, '$1\nexclusiveFullscreen:false');
+        changed = true;
+      }
     }
-    const m = String(mcVersion || '').match(/^(\d+)\.(\d+)/);
-    const major = m ? Number(m[1]) : 0;
-    const minor = m ? Number(m[2]) : 0;
-    const modern = major >= 2 || (major === 1 && minor >= 21);
-    if (!modern || !/^fullscreen:/m.test(text)) return;
-    fs.writeFileSync(file, text.replace(/^(fullscreen:\w+)$/m, '$1\nexclusiveFullscreen:false'));
+    if (changed) fs.writeFileSync(file, text);
+  } catch (_) {}
+}
+
+// v1.0.10: страховка — если после запуска игра всё же оказалась в окне (есть версии, которые
+// не восстанавливают полный экран из настроек), программно «нажимаем» ей F11: активируем окно
+// и посылаем F11 (режим монитора при этом не меняется). Если игра уже в полном экране — ничего не делаем.
+// Результат пишется в %TEMP%\lymucloud-fullscreen.log
+function scheduleAutoFullscreen(pid) {
+  if (process.platform !== 'win32' || !pid) return;
+  const script = `
+$log = Join-Path $env:TEMP 'lymucloud-fullscreen.log'
+function L($m) { try { Add-Content -Path $log -Value ((Get-Date -Format 'HH:mm:ss') + ' ' + $m) } catch {} }
+L 'helper started for pid ${pid}'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+public class LcFs {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll", EntryPoint="PostMessageW")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll", EntryPoint="GetWindowLongPtrW")] public static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr p);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  public static IntPtr Found = IntPtr.Zero;
+  public static uint Target = 0;
+  public static bool Cb(IntPtr hWnd, IntPtr lParam) {
+    uint pid; GetWindowThreadProcessId(hWnd, out pid);
+    if (pid == Target && IsWindowVisible(hWnd) && !IsIconic(hWnd) && GetWindow(hWnd, 4) == IntPtr.Zero) { Found = hWnd; return false; }
+    return true;
+  }
+  public static void Front(IntPtr hWnd) {
+    ShowWindow(hWnd, 9);
+    uint fg = GetWindowThreadProcessId(GetForegroundWindow(), IntPtr.Zero);
+    uint tid = GetCurrentThreadId();
+    if (fg != tid) { AttachThreadInput(tid, fg, true); SetForegroundWindow(hWnd); AttachThreadInput(tid, fg, false); }
+    else SetForegroundWindow(hWnd);
+  }
+}
+'@
+$target = ${pid}
+$hwnd = [IntPtr]::Zero
+$stable = 0
+for ($i = 0; $i -lt 480; $i++) {
+  [LcFs]::Found = [IntPtr]::Zero
+  [LcFs]::Target = [uint32]$target
+  [LcFs]::EnumWindows([LcFs+EnumProc]{ param($h,$l) [LcFs]::Cb($h,$l) }, [IntPtr]::Zero) | Out-Null
+  if ([LcFs]::Found -ne [IntPtr]::Zero) {
+    $stable++
+    if ($stable -ge 6) { $hwnd = [LcFs]::Found; break }
+  } else { $stable = 0 }
+  Start-Sleep -Milliseconds 500
+}
+if ($hwnd -eq [IntPtr]::Zero) { L 'no stable window found'; exit 0 }
+$style = [int64][LcFs]::GetWindowLongPtr($hwnd, -16)
+if (($style -band 0x00C00000) -eq 0) { L 'already fullscreen'; exit 0 }
+L 'windowed - sending F11'
+[LcFs]::Front($hwnd)
+Start-Sleep -Milliseconds 400
+[LcFs]::PostMessage($hwnd, 0x0100, [IntPtr]0x7A, [IntPtr]0x00570001) | Out-Null
+Start-Sleep -Milliseconds 90
+[LcFs]::PostMessage($hwnd, 0x0101, [IntPtr]0x7A, [IntPtr]0xC0570001) | Out-Null
+Start-Sleep -Milliseconds 2500
+$style = [int64][LcFs]::GetWindowLongPtr($hwnd, -16)
+if (($style -band 0x00C00000) -eq 0) { L 'ok: fullscreen after F11'; exit 0 }
+[LcFs]::Front($hwnd)
+Start-Sleep -Milliseconds 300
+[LcFs]::keybd_event(0x7A, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 90
+[LcFs]::keybd_event(0x7A, 0, 2, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 2000
+$style = [int64][LcFs]::GetWindowLongPtr($hwnd, -16)
+if (($style -band 0x00C00000) -eq 0) { L 'ok: fullscreen after key F11' } else { L 'still windowed (gave up)' }
+exit 0
+`;
+  try {
+    const enc = Buffer.from(script, 'utf16le').toString('base64');
+    spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', enc], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true
+    }).unref();
   } catch (_) {}
 }
 
@@ -394,8 +500,9 @@ async function handlePlay({ profileId, accountId } = {}) {
   const bigWindow = !!cfg.settings.fullscreen || profileUsesFullscreen(profileDir);
   const winW = bigWindow ? desk.width : (Number(cfg.settings.width) || 854);
   const winH = bigWindow ? desk.height : (Number(cfg.settings.height) || 480);
-  // Эксклюзивный полный экран новых версий (SDL) тоже переключает режим монитора — выключаем.
-  patchExclusiveFullscreen(profileDir, profile.mcVersion);
+  // Настройка игры перед запуском: «полный экран» включён → игра сама откроется в полном экране
+  // (режим монитора не переключается); «эксклюзивный полный экран» новых версий выключаем.
+  patchProfileOptions(profileDir, profile.mcVersion, !!cfg.settings.fullscreen);
 
   const opts = {
     version,
@@ -423,8 +530,9 @@ async function handlePlay({ profileId, accountId } = {}) {
     resolution: {
       width: winW,
       height: winH,
-      // v1.0.9: никогда не передаём --fullscreen игре принудительно (это переключало режим
-      // монитора при запуске). Полный экран — только по F11 из самой игры.
+      // Важно: --fullscreen игре НЕ передаём (он принудительно переключал полный экран при запуске).
+      // Полный экран включается настройкой игры (fullscreen:true в options.txt) — игра открывается
+      // в полном экране сама и режим монитора при этом не меняется.
       fullscreen: false
     }
   };
@@ -437,6 +545,9 @@ async function handlePlay({ profileId, accountId } = {}) {
   gameProcess = proc;
   gameStartedAt = Date.now();
   gameProfileId = profile.id;
+  // v1.0.10: страховка — если игра всё же открылась окном, программно «нажмём» ей F11
+  // (только при включённом «полном экране»; если игра уже в полном экране — ничего не делает).
+  if (cfg.settings.fullscreen) scheduleAutoFullscreen(proc.pid);
   const cfgNow = store.load();
   cfgNow.stats.lastLaunchMs = lastLaunchMs;
   store.save();
