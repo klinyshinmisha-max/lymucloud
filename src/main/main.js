@@ -18,7 +18,8 @@ const auth = require('./auth');
 const mods = require('./mods');
 const updater = require('./updater');
 const downloader = require('./downloader');
-const { Version, MinecraftFolder, launch } = require('@xmcl/core');
+const offlinefix = require('./offlinefix');
+const { Version, MinecraftFolder, launch, LaunchPrecheck } = require('@xmcl/core');
 
 let win = null;
 let gameProcess = null;
@@ -46,6 +47,15 @@ function clamp(n, min, max, fallback) {
   const v = Number(n);
   if (!Number.isFinite(v)) return fallback;
   return Math.max(min, Math.min(max, v));
+}
+
+// --userType понимают по-разному: 1.18+ знает 'msa', у 1.16–1.17 есть только 'legacy'/'mojang'.
+function mcVersionAtLeast(version, major, minor) {
+  const m = String(version || '').match(/^(\d+)\.(\d+)/);
+  if (!m) return true;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  return a > major || (a === major && b >= minor);
 }
 
 function autoMemoryMb() {
@@ -266,6 +276,18 @@ async function handlePlay({ profileId, accountId } = {}) {
     }, major);
   }
 
+  // Офлайн-аккаунтам включаем мультиплеер патчем authlib (в 1.16–1.17 клиент блокирует
+  // кнопку «Сетевая игра», пока сервер прав не ответит, а офлайн-аккаунту он не отвечает).
+  if (account.type === 'offline') {
+    try {
+      const fix = offlinefix.ensureOfflineMultiplayerPatch(baseDir);
+      if (fix.patched.length) log('Офлайн-мультиплеер включён (' + fix.patched.join(', ') + ')');
+      for (const err of fix.errors) log('Офлайн-мультиплеер: ' + err);
+    } catch (e) {
+      log('Офлайн-мультиплеер: не удалось применить патч — ' + e.message);
+    }
+  }
+
   const folder = MinecraftFolder.from(baseDir);
   log(`Запуск ${profile.name} (${profile.versionId})…`);
   const version = await Version.parse(folder, profile.versionId);
@@ -282,10 +304,10 @@ async function handlePlay({ profileId, accountId } = {}) {
     javaPath,
     gameProfile: { name: account.name, id: account.uuid },
     accessToken: account.accessToken,
-    // Офлайн-аккаунты тоже запускаем как 'msa' (как HMCL): при 'legacy'/'mojang' Minecraft 1.16+
-    // показывает «Multiplayer is disabled. Please check your Microsoft account settings.»
-    // и не даёт открыть список серверов. Для online-mode=false серверов этого достаточно.
-    userType: 'msa',
+    // Офлайн-аккаунты: 'msa' понимают только версии 1.18+ (как HMCL), у 1.16–1.17 в --userType
+    // есть лишь legacy/mojang, иначе игра ругается на неизвестный тип. Мультиплеер для 1.16–1.17
+    // всё равно включается патчем authlib (offlinefix), а не типом аккаунта.
+    userType: mcVersionAtLeast(profile.mcVersion, 1, 18) ? 'msa' : 'mojang',
     launcherName: 'LymuCloud Launcher',
     launcherBrand: 'LymuCloud',
     gameName: 'Minecraft',
@@ -293,6 +315,10 @@ async function handlePlay({ profileId, accountId } = {}) {
     maxMemory,
     extraJVMArgs,
     extraExecOption: { cwd: profileDir, windowsHide: false },
+    // Проверку sha1 у библиотек пропускаем: для офлайн-аккаунтов authlib патчится
+    // (включает мультиплеер), и его контрольная сумма уже не совпадает с манифестом.
+    // Версию клиента, нативы и legacy-ассеты по-прежнему проверяем/распаковываем.
+    prechecks: [LaunchPrecheck.checkVersion, LaunchPrecheck.checkNatives, LaunchPrecheck.linkAssets],
     resolution: {
       width: Number(cfg.settings.width) || 854,
       height: Number(cfg.settings.height) || 480,
