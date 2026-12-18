@@ -1,9 +1,9 @@
 {
-  "version": "1.0.14",
-  "url": "https://github.com/klinyshinmisha-max/lymucloud/releases/download/v1.0.14/LymuCloudLauncher-Setup.exe",
-  "sha256": "93f9d4ddef71362e8e13d64b6809b877ae11db6aaee861df994be5a6217676ed",
-  "size": 121852079,
+  "version": "1.0.15",
+  "url": "https://github.com/klinyshinmisha-max/lymucloud/releases/download/v1.0.15/LymuCloudLauncher-Setup.exe",
+  "sha256": "76cbf76f3d252335d1a8e92f9108f240491b7ea8626cbcb6f403af13fe63c0ab",
+  "size": 121852195,
   "virustotal": "https://www.virustotal.com/gui/url/2b872bddaa8cfd68de9f222ecbc784fb1e279f45fc727dc60b503e5c9c974ad1?nocache=1",
-  "publishedAt": "2026-12-18T23:40:00Z",
-  "notes": "Что нового в 1.0.14:\n• Главный экран: убрана фигурка персонажа — чистая сцена, выбор версии и кнопка «Играть».\n• Теперь лаунчер есть и для Linux (.AppImage, .deb, .rpm) и macOS (.zip) — ссылки на GitHub Releases.\n• Стабильность и мелкие улучшения.\n\nИз версии 1.0.11:\n• Активность в Discord: видно, что вы в лаунчере и во что играете.\n\nИз версии 1.0.10:\n• Игра запускается в полноэкранном режиме без переключения режима экрана — разрешение и частота монитора не меняются."
+  "publishedAt": "2026-12-19T00:30:00Z",
+  "notes": "Что нового в 1.0.15:\n• Исправлено: список версий (переключатель внизу экрана) открывался за край окна — теперь он раскрывается вверх, и можно спокойно выбрать любую установленную версию.\n\nИз версии 1.0.14:\n• Главный экран: чистая сцена, выбор версии и кнопка «Играть».\n• Есть сборки для Linux (.AppImage, .deb, .rpm) и macOS (.zip) — ссылки на GitHub Releases.\n\nИз версии 1.0.11:\n• Активность в Discord: видно, что вы в лаунчере и во что играете."
 }

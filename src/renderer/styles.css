@@ -604,7 +604,8 @@ select.input option { background: #17171c; color: #f4f4f6; }
 .ver-row .dd { flex: 1 1 auto; }
 .ver-row .dd-btn { height: 54px; border-radius: 14px; padding: 0 14px; }
 .ver-row .dd-txt { font-size: 14px; }
-.ver-row .dd-menu { top: calc(100% + 8px); }
+.ver-row .dd-menu { top: auto; bottom: calc(100% + 8px); animation: dropUpIn .16s ease both; }
+@keyframes dropUpIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .tool-btn {
   width: 54px; height: 54px; flex: 0 0 54px; display: grid; place-items: center;
   border-radius: 14px; background: rgba(255, 255, 255, .045);
