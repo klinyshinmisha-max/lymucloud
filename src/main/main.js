@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -57,6 +57,31 @@ function mcVersionAtLeast(version, major, minor) {
   const a = Number(m[1]);
   const b = Number(m[2]);
   return a > major || (a === major && b >= minor);
+}
+
+// Физическое разрешение основного монитора (для игры важны реальные пиксели, а не DIP).
+function primaryDisplaySize() {
+  try {
+    const d = screen.getPrimaryDisplay();
+    const sf = Number(d.scaleFactor) || 1;
+    const w = Math.round((d.size && d.size.width ? d.size.width : 1920) * sf);
+    const h = Math.round((d.size && d.size.height ? d.size.height : 1080) * sf);
+    return { width: Math.max(320, w), height: Math.max(240, h) };
+  } catch (_) {
+    return { width: 1920, height: 1080 };
+  }
+}
+
+// Включён ли полный экран в options.txt профиля (игра применяет его сама после старта).
+function profileUsesFullscreen(profileDir) {
+  try {
+    const file = path.join(profileDir, 'options.txt');
+    if (!fs.existsSync(file)) return false;
+    const m = fs.readFileSync(file, 'utf8').match(/^fullscreen:(\w+)/m);
+    return !!m && m[1] === 'true';
+  } catch (_) {
+    return false;
+  }
 }
 
 function autoMemoryMb() {
@@ -336,6 +361,15 @@ async function handlePlay({ profileId, accountId } = {}) {
   const maxMemory = effectiveMaxMemory(cfg);
   const minMemory = Math.min(Number(cfg.settings.minRamMb) || 512, maxMemory);
 
+  // Разрешение игры: если игра запускается на весь экран (полный экран включён в options.txt
+  // профиля или в настройках), стартуем её в размере рабочего стола — тогда Windows не
+  // переключает режим монитора на маленькое разрешение и рабочий стол не «ломается».
+  // В оконном режиме — как раньше (854×480 по умолчанию).
+  const desk = primaryDisplaySize();
+  const gameFullscreen = profileUsesFullscreen(profileDir) || !!cfg.settings.fullscreen;
+  const winW = gameFullscreen ? desk.width : (Number(cfg.settings.width) || 854);
+  const winH = gameFullscreen ? desk.height : (Number(cfg.settings.height) || 480);
+
   const opts = {
     version,
     gamePath: profileDir,
@@ -360,8 +394,8 @@ async function handlePlay({ profileId, accountId } = {}) {
     // Версию клиента, нативы и legacy-ассеты по-прежнему проверяем/распаковываем.
     prechecks: [LaunchPrecheck.checkVersion, LaunchPrecheck.checkNatives, LaunchPrecheck.linkAssets],
     resolution: {
-      width: Number(cfg.settings.width) || 854,
-      height: Number(cfg.settings.height) || 480,
+      width: winW,
+      height: winH,
       fullscreen: !!cfg.settings.fullscreen
     }
   };
