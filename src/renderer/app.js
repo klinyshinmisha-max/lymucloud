@@ -13,6 +13,7 @@ let versions = {
   selected: null, loader: 'vanilla', loaders: [], loaderVersion: '',
   loadingLoaders: false, loadersCache: {}, listLoading: false, reqId: 0
 };
+let boost = { enabled: false };
 let modsState = {
   tab: 'catalog', source: 'modrinth', type: 'mod', category: '', query: '', results: [],
   searching: false, loadingMore: false, installingId: null, installed: [], meta: null,
@@ -71,6 +72,7 @@ function loaderLabel(id) {
 }
 function acctTypeLabel(t) {
   if (t === 'microsoft') return 'Microsoft';
+  if (t === 'elyby') return 'Ely.by';
   return 'Офлайн';
 }
 function plural(n, one, few, many) {
@@ -140,6 +142,67 @@ function closeTopModal() {
 /* ============================================================
    MAIN VIEW
    ============================================================ */
+// Аватарка аккаунта: голова со скина. Офлайн/Microsoft — через mc-heads (для неизвестных
+// ников сервис отдаёт голову Стива/Алекса), Ely.by — скин из скиновой системы Ely.by,
+// нарисованный на canvas (если скина нет — голова Стива).
+function paintAvatar(el, acc) {
+  if (!el) return;
+  el.className = 'dd-ava' + (acc && acc.type === 'microsoft' ? ' ms' : '');
+  el.style.background = '';
+  el.style.color = '';
+  el.innerHTML = '';
+  if (!acc) {
+    el.textContent = '?';
+    el.style.background = 'rgba(255,255,255,.08)';
+    el.style.color = 'rgba(255,255,255,.5)';
+    return;
+  }
+  const fallback = () => {
+    const img = document.createElement('img');
+    img.className = 'dd-ava-img';
+    img.alt = '';
+    img.src = 'https://mc-heads.net/avatar/MHF_Steve/48';
+    img.onerror = () => {
+      img.remove();
+      el.textContent = String(acc.name || '?').slice(0, 1).toUpperCase();
+    };
+    el.appendChild(img);
+  };
+  if (acc.type === 'elyby') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    canvas.className = 'dd-ava-cv';
+    el.appendChild(canvas);
+    const skin = new Image();
+    skin.onload = () => {
+      try {
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(skin, 8, 8, 8, 8, 0, 0, 8, 8);
+        if (skin.width >= 64 && skin.height >= 64) ctx.drawImage(skin, 40, 8, 8, 8, 0, 0, 8, 8);
+      } catch (_) {
+        canvas.remove();
+        fallback();
+      }
+    };
+    skin.onerror = () => {
+      canvas.remove();
+      fallback();
+    };
+    skin.src = 'https://skinsystem.ely.by/skins/' + encodeURIComponent(acc.name || '') + '.png';
+    return;
+  }
+  const idPart = acc.type === 'microsoft' && acc.uuid
+    ? String(acc.uuid).replace(/-/g, '')
+    : String(acc.name || '');
+  const img = document.createElement('img');
+  img.className = 'dd-ava-img';
+  img.alt = '';
+  img.src = 'https://mc-heads.net/avatar/' + encodeURIComponent(idPart) + '/48';
+  img.onerror = () => { img.remove(); el.textContent = String(acc.name || '?').slice(0, 1).toUpperCase(); };
+  el.appendChild(img);
+}
 function renderAccountDropdown() {
   const btnText = $('#accDDText');
   const ava = $('#accDDAva');
@@ -148,15 +211,10 @@ function renderAccountDropdown() {
   const acc = activeAccount();
   if (acc) {
     btnText.textContent = `${acc.name} (${acctTypeLabel(acc.type)})`;
-    ava.textContent = acc.name.slice(0, 1).toUpperCase();
-    ava.className = 'dd-ava' + (acc.type === 'microsoft' ? ' ms' : '');
-    ava.style.background = '';
+    paintAvatar(ava, acc);
   } else {
     btnText.textContent = 'Нет аккаунта';
-    ava.textContent = '?';
-    ava.className = 'dd-ava';
-    ava.style.background = 'rgba(255,255,255,.08)';
-    ava.style.color = 'rgba(255,255,255,.5)';
+    paintAvatar(ava, null);
   }
   const accounts = S.config.accounts || [];
   if (!accounts.length) {
@@ -165,11 +223,15 @@ function renderAccountDropdown() {
     menu.innerHTML = accounts.map((a) => {
       const isActive = a.id === S.config.activeAccountId;
       return `<button class="dd-item ${isActive ? 'active' : ''}" data-aid="${esc(a.id)}">
-        <span class="dd-ava ${a.type === 'microsoft' ? 'ms' : ''}">${esc(String(a.name || '?').slice(0, 1).toUpperCase())}</span>
+        <span class="dd-ava ${a.type === 'microsoft' ? 'ms' : ''}" data-ava-of="${esc(a.id)}"></span>
         <span class="dd-item-main"><b>${esc(a.name)}</b><small>${esc(acctTypeLabel(a.type))}${a.email ? ' · ' + esc(a.email) : ''}</small></span>
         ${isActive ? '<span class="dd-item-check">✓</span>' : ''}
       </button>`;
     }).join('');
+    for (const a of accounts) {
+      const slot = menu.querySelector(`[data-ava-of="${a.id}"]`);
+      if (slot) paintAvatar(slot, a);
+    }
   }
 }
 function renderVersionDropdown() {
@@ -275,6 +337,7 @@ function setAccTab(tab) {
   $$('#accTabs .seg-tab').forEach((b) => b.classList.toggle('active', b.dataset.atab === tab));
   $('#accPaneOffline').classList.toggle('hidden', tab !== 'offline');
   $('#accPaneMicrosoft').classList.toggle('hidden', tab !== 'microsoft');
+  $('#accPaneEly').classList.toggle('hidden', tab !== 'elyby');
   renderMsBox();
 }
 function renderMsBox() {
@@ -318,6 +381,31 @@ async function addOfflineAccount() {
     toast(res.error || 'Ошибка', 'err');
   }
 }
+async function elyLogin() {
+  const username = $('#elyUser').value.trim();
+  const password = $('#elyPass').value;
+  if (!username) { toast('Введите ник или e-mail Ely.by', 'err'); return; }
+  if (!password) { toast('Введите пароль Ely.by', 'err'); return; }
+  const btn = $('#elyLogin');
+  const oldText = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Вход…';
+  let res;
+  try { res = await api.elyLogin({ username, password }); } catch (e) { res = { ok: false, error: String((e && e.message) || e) }; }
+  btn.disabled = false;
+  btn.textContent = oldText;
+  if (res.ok) {
+    S = res.state;
+    $('#elyUser').value = '';
+    $('#elyPass').value = '';
+    closeModal('ovAccounts');
+    renderAll();
+    refreshInstalled();
+    toast('Профиль Ely.by добавлен: ' + res.data.name, 'ok', 4500);
+  } else {
+    toast(res.error || 'Ошибка входа Ely.by', 'err', 6500);
+  }
+}
 
 /* ============================================================
    VERSIONS MODAL
@@ -325,6 +413,7 @@ async function addOfflineAccount() {
 async function openVersionsModal() {
   openModal('ovVersions');
   const p = activeProfile();
+  setBoost(boost.enabled);
   if (!versions.loaded && !versions.listLoading) {
     if (p && !versions.selected) {
       versions.selected = p.mcVersion;
@@ -336,6 +425,36 @@ async function openVersionsModal() {
     renderVersionList();
     renderVersionSide();
   }
+}
+// Буст FPS: включает готовую оптимизированную сборку (Fabric + моды на FPS).
+// При включении загрузчик принудительно переключается на Fabric.
+function setBoost(on) {
+  boost.enabled = !!on;
+  const btn = $('#boostToggle');
+  if (btn) {
+    btn.classList.toggle('on', boost.enabled);
+    btn.setAttribute('aria-pressed', String(boost.enabled));
+  }
+  const mods = $('#boostMods');
+  if (mods) mods.classList.toggle('hidden', !boost.enabled);
+  const note = $('#boostLoaderNote');
+  if (note) note.classList.toggle('hidden', !boost.enabled);
+  const grid = $('#loaderGrid');
+  if (grid) {
+    grid.classList.toggle('locked', boost.enabled);
+    $$('#loaderGrid .loader-item').forEach((b) => { b.disabled = boost.enabled; });
+  }
+  if (boost.enabled && versions.loader !== 'fabric') {
+    versions.loader = 'fabric';
+    versions.loaders = [];
+    versions.loaderVersion = '';
+    if (versions.selected && !versions.loadersCache[versions.selected + '|fabric']) fetchLoaderVersions();
+    else if (versions.loadersCache[versions.selected + '|fabric']) {
+      versions.loaders = versions.loadersCache[versions.selected + '|fabric'];
+      versions.loaderVersion = versions.loaders[0] ? versions.loaders[0].version : '';
+    }
+  }
+  renderVersionSide();
 }
 async function loadVersions() {
   const reqId = ++versions.reqId;
@@ -366,7 +485,7 @@ async function loadVersions() {
     const rel = preferred || versions.items.find((v) => v.type === 'release') || versions.items[0];
     if (rel) {
       versions.selected = rel.id;
-      if (preferred && p) versions.loader = p.loader || 'vanilla';
+      if (preferred && p && !boost.enabled) versions.loader = p.loader || 'vanilla';
       versions.loaders = [];
       versions.loaderVersion = '';
     }
@@ -497,6 +616,7 @@ async function doInstall() {
     source: 'manual'
   };
   if (versions.loader !== 'vanilla') params.loaderVersion = versions.loaderVersion;
+  if (boost.enabled) params.boost = true;
   install.installing = true;
   install.log = [];
   install.progress = { stage: 'Подготовка…', pct: 0, name: '' };
@@ -517,7 +637,11 @@ async function doInstall() {
     renderVersionSide();
     renderAll();
     refreshInstalled();
-    toast(`Установлено: ${res.data.profile.name}. Можно играть!`, 'ok', 4500);
+    const b = res.data.boost;
+    let boostNote = '';
+    if (b && b.installed && b.installed.length) boostNote = ` + Буст FPS (${b.installed.length} модов)`;
+    else if (b && b.error) boostNote = ` (Буст FPS: ${b.error})`;
+    toast(`Установлено: ${res.data.profile.name}${boostNote}. Можно играть!`, 'ok', 5000);
     setTimeout(() => { if (modalStack.includes('ovVersions')) closeModal('ovVersions'); }, 450);
   } else {
     install.log.push('Ошибка: ' + res.error);
@@ -1042,6 +1166,7 @@ function bind() {
       if (!$('#ovAccounts').classList.contains('hidden')) {
         if (!$('#accPaneOffline').classList.contains('hidden') && document.activeElement === $('#offlineNick')) addOfflineAccount();
         else if (!$('#accPaneMicrosoft').classList.contains('hidden') && document.activeElement === $('#msClientId')) $('#msStart').click();
+        else if (!$('#accPaneEly').classList.contains('hidden') && (document.activeElement === $('#elyUser') || document.activeElement === $('#elyPass'))) elyLogin();
       } else if (!$('#ovUrl').classList.contains('hidden') && document.activeElement === $('#modUrlInput')) {
         $('#modUrlInstall').click();
       }
@@ -1054,6 +1179,8 @@ function bind() {
     if (b) setAccTab(b.dataset.atab);
   });
   $('#offlineAdd').addEventListener('click', addOfflineAccount);
+  $('#elyLogin').addEventListener('click', elyLogin);
+  $('#elyRegister').addEventListener('click', () => api.openExternal('https://ely.by'));
   $('#msStart').addEventListener('click', async () => {
     if (msAuth.active) {
       await api.cancelMicrosoft();
@@ -1123,6 +1250,7 @@ function bind() {
     versions.loaderVersion = e.target.value;
     renderVersionSide();
   });
+  $('#boostToggle').addEventListener('click', () => setBoost(!boost.enabled));
   $('#installBtn').addEventListener('click', doInstall);
 
   // addons

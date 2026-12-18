@@ -19,6 +19,7 @@ const mods = require('./mods');
 const updater = require('./updater');
 const downloader = require('./downloader');
 const offlinefix = require('./offlinefix');
+const elyby = require('./elyby');
 const { Version, MinecraftFolder, launch, LaunchPrecheck } = require('@xmcl/core');
 
 let win = null;
@@ -219,7 +220,7 @@ async function createOrUpdateProfile({ mcVersion, loader = 'vanilla', loaderVers
   return cfg.profiles.find((p) => p.id === id);
 }
 
-async function handleInstall({ mcVersion, loader = 'vanilla', loaderVersion, optifineJar, name, source }) {
+async function handleInstall({ mcVersion, loader = 'vanilla', loaderVersion, optifineJar, name, source, boost }) {
   const cfg = store.load();
   const baseDir = store.baseDir();
   const log = (text) => send('install:log', { text: String(text) });
@@ -247,7 +248,26 @@ async function handleInstall({ mcVersion, loader = 'vanilla', loaderVersion, opt
     name,
     source: source || 'manual'
   });
-  return { profile, state: appState() };
+  // Готовая оптимизированная сборка: после установки версии добавляем моды на FPS.
+  let boostResult = null;
+  if (boost) {
+    if (profile.loader === 'fabric') {
+      try {
+        send('install:progress', { stage: 'Буст FPS', pct: 97, name: '' });
+        boostResult = await mods.installFpsBoostMods({ profile, baseDir, log });
+        log(`Буст FPS: установлено модов — ${boostResult.installed.length}` +
+          (boostResult.skipped.length ? `, пропущено: ${boostResult.skipped.join(', ')}` : ''));
+        send('install:progress', { stage: 'Готово', pct: 100, name: '' });
+      } catch (e) {
+        log('Буст FPS: ошибка — ' + e.message);
+        boostResult = { installed: [], skipped: [], error: e.message };
+      }
+    } else {
+      log('Буст FPS: доступен только для Fabric — пропущен');
+      boostResult = { installed: [], skipped: [], error: 'Буст доступен только для Fabric' };
+    }
+  }
+  return { profile, state: appState(), boost: boostResult };
 }
 
 async function handlePlay({ profileId, accountId } = {}) {
@@ -276,9 +296,28 @@ async function handlePlay({ profileId, accountId } = {}) {
     }, major);
   }
 
-  // Офлайн-аккаунтам включаем мультиплеер патчем authlib (в 1.16–1.17 клиент блокирует
-  // кнопку «Сетевая игра», пока сервер прав не ответит, а офлайн-аккаунту он не отвечает).
-  if (account.type === 'offline') {
+  // Ely.by: тихо обновляем токен и подключаем authlib-injector (подмена адресов authlib на Ely.by).
+  let yggdrasilAgent = null;
+  if (account.type === 'elyby') {
+    try {
+      const refreshed = await auth.elyRefresh(account);
+      if (refreshed && refreshed.accessToken && refreshed.accessToken !== account.accessToken) {
+        const c2 = store.load();
+        const idx = c2.accounts.findIndex((a) => a.id === account.id);
+        if (idx >= 0) { c2.accounts[idx] = { ...c2.accounts[idx], ...refreshed }; store.save(); }
+        account = { ...account, ...refreshed };
+      }
+    } catch (_) {}
+    const jar = await elyby.ensureAuthlibInjector(baseDir, (t) => {
+      log(t);
+      send('game:state', { status: 'launching', message: t });
+    });
+    yggdrasilAgent = { jar, server: elyby.ELY_API };
+  }
+
+  // Офлайн-аккаунтам и аккаунтам Ely.by включаем мультиплеер патчем authlib (в 1.16–1.17 клиент
+  // блокирует кнопку «Сетевая игра», пока сервер прав не ответит, а этим аккаунтам он не отвечает).
+  if (account.type === 'offline' || account.type === 'elyby') {
     try {
       const fix = offlinefix.ensureOfflineMultiplayerPatch(baseDir);
       if (fix.patched.length) log('Офлайн-мультиплеер включён (' + fix.patched.join(', ') + ')');
@@ -307,7 +346,8 @@ async function handlePlay({ profileId, accountId } = {}) {
     // Офлайн-аккаунты: 'msa' понимают только версии 1.18+ (как HMCL), у 1.16–1.17 в --userType
     // есть лишь legacy/mojang, иначе игра ругается на неизвестный тип. Мультиплеер для 1.16–1.17
     // всё равно включается патчем authlib (offlinefix), а не типом аккаунта.
-    userType: mcVersionAtLeast(profile.mcVersion, 1, 18) ? 'msa' : 'mojang',
+    // Ely.by работает через authlib-injector и для всех версий использует 'mojang'.
+    userType: account.type === 'elyby' ? 'mojang' : (mcVersionAtLeast(profile.mcVersion, 1, 18) ? 'msa' : 'mojang'),
     launcherName: 'LymuCloud Launcher',
     launcherBrand: 'LymuCloud',
     gameName: 'Minecraft',
@@ -325,6 +365,7 @@ async function handlePlay({ profileId, accountId } = {}) {
       fullscreen: !!cfg.settings.fullscreen
     }
   };
+  if (yggdrasilAgent) opts.yggdrasilAgent = yggdrasilAgent;
 
   send('game:state', { status: 'launching', message: 'Запуск Java…' });
   const launchT0 = Date.now();
@@ -640,6 +681,21 @@ function setupIpc() {
       const acc = auth.makeOfflineAccount(nickname);
       cfg.accounts.push(acc);
       cfg.activeAccountId = acc.id;
+      store.save();
+      return { ok: true, data: acc, state: appState() };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+
+  ipcMain.handle('accounts:elyLogin', async (_e, params) => {
+    try {
+      const acc = await auth.elyAuthenticate(params && params.username, params && params.password);
+      const cfg = store.load();
+      const ex = cfg.accounts.findIndex((a) => a.type === 'elyby' && a.name.toLowerCase() === acc.name.toLowerCase());
+      if (ex >= 0) cfg.accounts[ex] = { ...acc, id: cfg.accounts[ex].id };
+      else cfg.accounts.push(acc);
+      cfg.activeAccountId = ex >= 0 ? cfg.accounts[ex].id : acc.id;
       store.save();
       return { ok: true, data: acc, state: appState() };
     } catch (e) {

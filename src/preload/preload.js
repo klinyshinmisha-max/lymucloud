@@ -38,6 +38,7 @@ contextBridge.exposeInMainWorld('launcher', {
   removeMod: (fileName) => invoke('mods:remove', fileName),
 
   addOfflineAccount: (nickname) => invoke('accounts:addOffline', nickname),
+  elyLogin: (params) => invoke('accounts:elyLogin', params),
   selectAccount: (id) => invoke('accounts:select', id),
   removeAccount: (id) => invoke('accounts:remove', id),
   startMicrosoft: (clientId) => invoke('accounts:microsoftStart', clientId),

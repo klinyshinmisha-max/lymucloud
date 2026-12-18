@@ -486,6 +486,57 @@ async function resolveModUrl(link) {
   throw new Error('Поддерживаются ссылки modrinth.com и curseforge.com');
 }
 
+/* ============================================================
+   БУСТ FPS — готовая оптимизированная сборка модов (Fabric)
+   ============================================================ */
+
+// Только оптимизация и улучшение FPS. Все моды есть на Modrinth и подбираются
+// автоматически под версию Minecraft; чего нет под выбранную версию — пропускается.
+const FPS_BOOST_MODS = [
+  { slug: 'fabric-api', name: 'Fabric API' },
+  { slug: 'sodium', name: 'Sodium' },
+  { slug: 'lithium', name: 'Lithium' },
+  { slug: 'phosphor', name: 'Phosphor' },
+  { slug: 'ferrite-core', name: 'FerriteCore' },
+  { slug: 'krypton', name: 'Krypton' },
+  { slug: 'entityculling', name: 'EntityCulling' },
+  { slug: 'immediatelyfast', name: 'ImmediatelyFast' },
+  { slug: 'memoryleakfix', name: 'MemoryLeakFix' }
+];
+
+async function installFpsBoostMods({ profile, baseDir, log }) {
+  if (!profile || !profile.id) throw new Error('Нет профиля для установки буста');
+  const modsDir = path.join(baseDir, 'profiles', profile.id, 'mods');
+  fs.mkdirSync(modsDir, { recursive: true });
+  const installed = [];
+  const skipped = [];
+  for (const mod of FPS_BOOST_MODS) {
+    try {
+      const versions = await fetchModrinthVersions(mod.slug, profile);
+      const v = chooseModrinthVersion(versions, profile);
+      if (!v) {
+        skipped.push(mod.name);
+        log && log(`Буст FPS: ${mod.name} — нет версии для Minecraft ${profile.mcVersion}, пропускаем`);
+        continue;
+      }
+      const file = (v.files || []).find((f) => f.primary) || (v.files || [])[0];
+      if (!file || !file.url) {
+        skipped.push(mod.name);
+        continue;
+      }
+      const target = path.join(modsDir, path.basename(file.filename));
+      const sha1 = file.hashes && file.hashes.sha1;
+      log && log(`Буст FPS: ${mod.name} ${v.version_number || ''}`.trim());
+      await downloadFile(file.url, target, null, { sha1 });
+      installed.push(mod.name);
+    } catch (e) {
+      skipped.push(mod.name);
+      log && log(`Буст FPS: ${mod.name} — ошибка: ${e.message}`);
+    }
+  }
+  return { installed, skipped };
+}
+
 module.exports = {
   searchModrinth,
   searchCurseForge,
@@ -495,5 +546,7 @@ module.exports = {
   installMrpackFile,
   listProfileMods,
   removeProfileMod,
-  resolveModUrl
+  resolveModUrl,
+  installFpsBoostMods,
+  FPS_BOOST_MODS
 };

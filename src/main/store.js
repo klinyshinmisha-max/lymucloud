@@ -63,7 +63,7 @@ function load() {
   }
   const statsRaw = raw.stats || {};
   const accounts = (Array.isArray(raw.accounts) ? raw.accounts : [])
-    .filter((a) => a && (a.type === 'offline' || a.type === 'microsoft'));
+    .filter((a) => a && (a.type === 'offline' || a.type === 'microsoft' || a.type === 'elyby'));
   cached = {
     accounts,
     activeAccountId: accounts.some((a) => a.id === raw.activeAccountId) ? raw.activeAccountId : (accounts[0] ? accounts[0].id : null),

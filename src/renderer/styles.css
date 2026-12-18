@@ -477,3 +477,28 @@ select.input option { background: #17171c; color: #f4f4f6; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* ---------- аватарки аккаунтов (головы со скинов, без букв) ---------- */
+.dd-ava { overflow: hidden; }
+.dd-ava .dd-ava-img, .dd-ava .dd-ava-cv { width: 100%; height: 100%; display: block; border-radius: 50%; image-rendering: pixelated; object-fit: cover; }
+
+/* ---------- Ely.by ---------- */
+.ely-reg { margin-top: 8px; width: 100%; }
+.ely-hint { display: block; margin-top: 10px; }
+
+/* ---------- буст FPS (оптимизированная сборка) ---------- */
+.boost-row { display: flex; align-items: center; gap: 12px; width: 100%; height: 54px; padding: 0 14px; border-radius: 13px; background: rgba(255, 255, 255, .045); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); text-align: left; transition: background .15s, box-shadow .15s; }
+.boost-row:hover { background: rgba(255, 255, 255, .07); }
+.boost-row.on { background: rgba(34, 197, 94, .09); box-shadow: inset 0 0 0 1px rgba(74, 222, 128, .45); }
+.boost-sw { position: relative; width: 34px; height: 20px; flex: 0 0 34px; border-radius: 999px; background: rgba(255, 255, 255, .13); transition: background .18s; }
+.boost-sw i { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: left .18s; }
+.boost-row.on .boost-sw { background: #22c55e; }
+.boost-row.on .boost-sw i { left: 17px; }
+.boost-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.boost-tx b { font-size: 12.5px; font-weight: 600; color: rgba(255, 255, 255, .92); }
+.boost-tx small { font-size: 10.5px; color: rgba(255, 255, 255, .45); }
+.boost-mods { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.boost-chip { padding: 4px 9px; border-radius: 999px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); font-size: 10.5px; color: rgba(255, 255, 255, .72); }
+.boost-mods .hint { width: 100%; margin-top: 2px; }
+#boostLoaderNote { display: block; margin-top: 7px; }
+.loader-grid.locked .loader-item { opacity: .38; pointer-events: none; }

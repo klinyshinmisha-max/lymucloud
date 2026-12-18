@@ -155,6 +155,79 @@ async function msRefresh(refreshToken, clientId) {
   return json;
 }
 
+/* ============================================================
+   ELY.BY (Yggdrasil-совместимая авторизация)
+   ============================================================ */
+
+function elyErrorMessage(json, status) {
+  const msg = String((json && (json.errorMessage || json.error)) || '');
+  if (/invalid credentials/i.test(msg)) return 'Неверный ник/e-mail или пароль Ely.by.';
+  if (/account not found/i.test(msg)) return 'Аккаунт Ely.by с таким ником/почтой не найден.';
+  if (/not (confirmed|verified|activated)/i.test(msg)) return 'Почта на Ely.by не подтверждена — подтвердите её на сайте ely.by и попробуйте снова.';
+  if (/two.?factor|totp|2fa/i.test(msg)) return 'На аккаунте Ely.by включена двухэтапная защита — отключите её в настройках ely.by или используйте пароль приложения.';
+  if (/banned|blocked/i.test(msg)) return 'Этот аккаунт Ely.by заблокирован.';
+  if (status === 401 || status === 403) return 'Ely.by отклонил вход — проверьте ник/e-mail и пароль.';
+  return msg || `Ely.by вернул ошибку (HTTP ${status || '—'})`;
+}
+
+async function elyPost(pathname, body) {
+  const res = await fetchWithTimeout('https://authserver.ely.by' + pathname, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': UA },
+    body: JSON.stringify(body)
+  }, 20000);
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(elyErrorMessage(json, res.status));
+  return json;
+}
+
+// Вход по нику/почте и паролю. Возвращает аккаунт лаунчера (type: 'elyby').
+async function elyAuthenticate(username, password) {
+  const user = String(username || '').trim();
+  if (!user) throw new Error('Укажите ник или e-mail Ely.by');
+  if (!password) throw new Error('Укажите пароль Ely.by');
+  const clientToken = crypto.randomUUID().replace(/-/g, '');
+  const json = await elyPost('/auth/authenticate', {
+    username: user,
+    password: String(password),
+    clientToken,
+    requestUser: true
+  });
+  const profile = json && json.selectedProfile;
+  if (!json.accessToken || !profile || !profile.name) {
+    throw new Error('Ely.by не вернул профиль игрока — в аккаунте нет персонажа? Зайдите на ely.by и создайте персонажа.');
+  }
+  return {
+    id: newId(),
+    type: 'elyby',
+    name: sanitizeName(profile.name),
+    uuid: formatUuid(profile.id) || profile.id,
+    accessToken: json.accessToken,
+    clientToken: json.clientToken || clientToken,
+    email: /@/.test(user) ? user : null,
+    createdAt: Date.now()
+  };
+}
+
+// Тихое обновление токена Ely.by (не требует пароля). null — если не получилось.
+async function elyRefresh(account) {
+  try {
+    const json = await elyPost('/auth/refresh', {
+      accessToken: account.accessToken,
+      clientToken: account.clientToken,
+      requestUser: true
+    });
+    if (!json || !json.accessToken) return null;
+    return {
+      ...account,
+      accessToken: json.accessToken,
+      clientToken: json.clientToken || account.clientToken
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 module.exports = {
   sanitizeName,
   validOfflineName,
@@ -163,5 +236,7 @@ module.exports = {
   msPollOnce,
   msExchangeForMinecraft,
   fetchMinecraftProfile,
-  msRefresh
+  msRefresh,
+  elyAuthenticate,
+  elyRefresh
 };
