@@ -41,6 +41,8 @@ contextBridge.exposeInMainWorld('launcher', {
   elyLogin: (params) => invoke('accounts:elyLogin', params),
   selectAccount: (id) => invoke('accounts:select', id),
   removeAccount: (id) => invoke('accounts:remove', id),
+  pickSkin: () => invoke('accounts:pickSkin'),
+  resetSkin: () => invoke('accounts:resetSkin'),
   startMicrosoft: (clientId) => invoke('accounts:microsoftStart', clientId),
   cancelMicrosoft: () => invoke('accounts:microsoftCancel'),
 

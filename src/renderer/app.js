@@ -168,6 +168,32 @@ function paintAvatar(el, acc) {
     };
     el.appendChild(img);
   };
+  if (acc.customSkin) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    canvas.className = 'dd-ava-cv';
+    el.appendChild(canvas);
+    const tex = new Image();
+    tex.onload = () => {
+      try {
+        const f = tex.width / 64;
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(tex, 8 * f, 8 * f, 8 * f, 8 * f, 0, 0, 8, 8);
+        if (tex.height >= 64) ctx.drawImage(tex, 40 * f, 8 * f, 8 * f, 8 * f, 0, 0, 8, 8);
+      } catch (_) {
+        canvas.remove();
+        fallback();
+      }
+    };
+    tex.onerror = () => {
+      canvas.remove();
+      fallback();
+    };
+    tex.src = acc.customSkin;
+    return;
+  }
   if (acc.type === 'elyby') {
     const canvas = document.createElement('canvas');
     canvas.width = 8;
@@ -203,6 +229,283 @@ function paintAvatar(el, acc) {
   img.onerror = () => { img.remove(); el.textContent = String(acc.name || '?').slice(0, 1).toUpperCase(); };
   el.appendChild(img);
 }
+/* ============================================================
+   СКИН-СЦЕНА: 3D-фигурка игрока на canvas (без внешних библиотек).
+   Кубоиды рисуем в косоугольной проекции (видны фронт, верх и правый бок),
+   анимации: лёгкое «дыхание» постоянно + случайное действие каждые 15 секунд.
+   ============================================================ */
+const SkinStage = (() => {
+  const U = 10;                        // масштаб: px на единицу модели
+  const YAW = 5 * Math.PI / 180;       // почти строго спереди, как модель в инвентаре игры
+  const COSY = Math.cos(YAW), SINY = Math.sin(YAW);
+  const CAMD = 900;                    // «длинный объектив»: без перекоса, линии ровные
+  const OX = 41;                       // отступ модели по X (canvas 240x380)
+  const OY = 50;                       // отступ сверху (с запасом на прыжок и поднятые руки)
+  const FALLBACK = 'https://mc-heads.net/skin/MHF_Steve';
+  const cache = new Map();
+  let tex = null;
+  let texUrl = '';
+  let raf = 0;
+  let lastDraw = 0;
+  let nextAt = 0;
+  let act = { name: 'idle', t0: 0, dur: 0 };
+  let prevAct = '';
+  const ACTS = ['wave', 'walk', 'jump', 'look', 'cheer'];
+
+  // Регионы текстур (64×64): фронт/спина/право/лево/верх/низ + оверлеи (шляпа/куртка).
+  const REG = {
+    head: { f: [8, 8], b: [24, 8], r: [0, 8], l: [16, 8], t: [8, 0], bt: [16, 0], of: [40, 8], or: [32, 8], ol: [48, 8], ot: [40, 0] },
+    body: { f: [20, 20], b: [32, 20], r: [16, 20], l: [28, 20], t: [20, 16], bt: [28, 16], of: [20, 36], or: [16, 36], ol: [28, 36], ot: [20, 32] },
+    rarm: { f: [44, 20], b: [52, 20], r: [40, 20], l: [48, 20], t: [44, 16], bt: [48, 16], of: [44, 36], or: [40, 36], ol: [48, 36], ot: [44, 32] },
+    larm: { f: [36, 52], b: [44, 52], r: [32, 52], l: [40, 52], t: [36, 48], bt: [40, 48], of: [52, 52], or: [48, 52], ol: [56, 52], ot: [52, 48] },
+    rleg: { f: [4, 20], b: [12, 20], r: [0, 20], l: [8, 20], t: [4, 16], bt: [8, 16], of: [4, 36], or: [0, 36], ol: [8, 36], ot: [4, 32] },
+    lleg: { f: [20, 52], b: [28, 52], r: [16, 52], l: [24, 52], t: [20, 48], bt: [24, 48], of: [4, 52], or: [0, 52], ol: [8, 52], ot: [4, 48] },
+  };
+  // Части тела: рамки в единицах модели, глубина и сустав (x, y, z) для поворотов.
+  // HDX — компенсация поворота: голова (глубина 8) без неё уезжает влево.
+  const HDX = 2 * Math.tan(YAW);
+  const PARTS = [
+    { key: 'rarm', x0: 0, x1: 4, y0: 8, y1: 20, d: 4, piv: [2, 8, 2] },
+    { key: 'rleg', x0: 4, x1: 8, y0: 20, y1: 32, d: 4, piv: [6, 20, 2] },
+    { key: 'body', x0: 4, x1: 12, y0: 8, y1: 20, d: 4, piv: null },
+    { key: 'lleg', x0: 8, x1: 12, y0: 20, y1: 32, d: 4, piv: [10, 20, 2] },
+    { key: 'larm', x0: 12, x1: 16, y0: 8, y1: 20, d: 4, piv: [14, 8, 2] },
+    { key: 'head', x0: 4 + HDX, x1: 12 + HDX, y0: 0, y1: 8, d: 8, piv: [8 + HDX, 8, 4] },
+  ];
+  const PIT = 3 * Math.PI / 180;       // наклон камеры — почти вровень
+  const CP = Math.cos(PIT), SP = Math.sin(PIT);
+  // Направление НА наблюдателя в системе модели (для отсечения невидимых граней).
+  const VIEW = [-SINY * CP, -SP, -COSY * CP];
+  function faceVisible(n) {
+    return n[0] * VIEW[0] + n[1] * VIEW[1] + n[2] * VIEW[2] > 0.001;
+  }
+  // Проекция модели на экран: поворот + наклон камеры + перспектива + масштаб.
+  function pp(x, y, z) {
+    const xr = x * COSY - z * SINY;
+    const zr = x * SINY + z * COSY;
+    const depth = x * SINY * CP + y * SP + z * COSY * CP;
+    const sc = CAMD / (CAMD + depth);
+    return [OX + xr * U * sc, OY + (y * CP - zr * SP) * U * sc];
+  }
+
+  function canvasEl() { return document.getElementById('skinCanvas'); }
+
+  function setSkin(url) {
+    if (url === texUrl) return;
+    texUrl = url || '';
+    if (!url) {
+      tex = null;
+      const c = canvasEl();
+      if (c) c.getContext('2d').clearRect(0, 0, c.width, c.height);
+      return;
+    }
+    const c0 = cache.get(url);
+    if (c0 && c0.complete && c0.naturalWidth) { tex = c0; return; }
+    if (c0 && !c0.complete) return;
+    const img = new Image();
+    cache.set(url, img);
+    img.onload = () => { if (texUrl === url) tex = img; };
+    img.onerror = () => {
+      if (texUrl !== url) return;
+      if (url !== FALLBACK) setSkin(FALLBACK);
+      else tex = null;
+    };
+    img.src = url;
+  }
+
+  // Аффинная отрисовка грани: угол текстуры (u0,v0) -> точка A, (u0+tw,v0) -> B, (u0,v0+th) -> C.
+  function faceDraw(img, u0, v0, tw, th, A, B, C, shade) {
+    const ctx = canvasEl().getContext('2d');
+    const e1x = (B[0] - A[0]) / tw, e1y = (B[1] - A[1]) / tw;
+    const e2x = (C[0] - A[0]) / th, e2y = (C[1] - A[1]) / th;
+    ctx.save();
+    ctx.transform(e1x, e1y, e2x, e2y, A[0], A[1]);
+    ctx.drawImage(img, u0, v0, tw, th, 0, 0, tw, th);
+    if (shade) { ctx.fillStyle = shade; ctx.fillRect(0, 0, tw, th); }
+    ctx.restore();
+  }
+
+  // Поворот точки вокруг сустава (rx — вперёд/назад, rz — поднять в сторону, ry — повернуть голову).
+  function partPoint(pt, pv, rot) {
+    let ox = pt[0] - pv[0], oy = pt[1] - pv[1], oz = pt[2] - pv[2];
+    if (rot.rz) { const c = Math.cos(rot.rz), s = Math.sin(rot.rz); const nx = ox * c - oy * s; oy = ox * s + oy * c; ox = nx; }
+    if (rot.rx) { const c = Math.cos(rot.rx), s = Math.sin(rot.rx); const ny = oy * c + oz * s; oz = -oy * s + oz * c; oy = ny; }
+    if (rot.ry) { const c = Math.cos(rot.ry), s = Math.sin(rot.ry); const nx = ox * c - oz * s; oz = ox * s + oz * c; ox = nx; }
+    return [ox + pv[0], oy + pv[1], oz + pv[2]];
+  }
+  function partNormal(n, rot) {
+    let ox = n[0], oy = n[1], oz = n[2];
+    if (rot.rz) { const c = Math.cos(rot.rz), s = Math.sin(rot.rz); const nx = ox * c - oy * s; oy = ox * s + oy * c; ox = nx; }
+    if (rot.rx) { const c = Math.cos(rot.rx), s = Math.sin(rot.rx); const ny = oy * c + oz * s; oz = -oy * s + oz * c; oy = ny; }
+    if (rot.ry) { const c = Math.cos(rot.ry), s = Math.sin(rot.ry); const nx = ox * c - oz * s; oz = ox * s + oz * c; ox = nx; }
+    return [ox, oy, oz];
+  }
+
+  // Свет по граням — мягкий, без чёрных боков.
+  const SHADE = { f: '', b: 'rgba(0,0,0,.18)', r: 'rgba(0,0,0,.10)', l: 'rgba(0,0,0,.10)', t: 'rgba(255,255,255,.06)', bt: 'rgba(0,0,0,.22)' };
+
+  // Параллелепипед части: рисуем все видимые грани + слой оверлея (шляпа/куртка).
+  function drawPart(part, rot, legacy) {
+    const flip = legacy && (part.key === 'larm' || part.key === 'lleg');
+    const src = flip ? REG[part.key === 'larm' ? 'rarm' : 'rleg'] : REG[part.key];
+    const pv = part.piv || [(part.x0 + part.x1) / 2, part.y0, part.d / 2];
+    const P = (pt) => { const q = partPoint(pt, pv, rot); return pp(q[0], q[1], q[2]); };
+    const vis = (n) => faceVisible(partNormal(n, rot));
+    const wSrc = part.x1 - part.x0, hSrc = part.y1 - part.y0;
+    const box = (x0, x1, y0, y1, z0, z1, get, shade) => {
+      const defs = [
+        ['f', [0, 0, -1], [x0, y0, z0], [x1, y0, z0], [x0, y1, z0]],
+        ['b', [0, 0, 1], [x1, y0, z1], [x0, y0, z1], [x1, y1, z1]],
+        ['r', [-1, 0, 0], [x0, y0, z1], [x0, y0, z0], [x0, y1, z1]],
+        ['l', [1, 0, 0], [x1, y0, z0], [x1, y0, z1], [x1, y1, z0]],
+        ['t', [0, -1, 0], [x0, y0, z1], [x1, y0, z1], [x0, y0, z0]],
+        ['bt', [0, 1, 0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z0]],
+      ];
+      for (const [k, n, A, B, C] of defs) {
+        const reg = get(k);
+        if (!reg || !reg.length || !vis(n)) continue;
+        let pa = P(A), pb = P(B), pc = P(C);
+        if (flip) { const s = pa; pa = pb; pb = s; }
+        const tw = k === 'l' || k === 'r' ? part.d : wSrc;
+        const th = k === 't' || k === 'bt' ? part.d : hSrc;
+        faceDraw(tex, reg[0], reg[1], tw, th, pa, pb, pc, shade ? shade[k] : null);
+      }
+    };
+    box(part.x0, part.x1, part.y0, part.y1, 0, part.d, (k) => src[k], SHADE);
+    if (!legacy) {
+      const m = part.key === 'head' ? 0.5 : 0.25;
+      box(part.x0 - m, part.x1 + m, part.y0 - m, part.y1 + m, -m, part.d + m, (k) => src['o' + k], SHADE);
+    }
+  }
+
+  function env(t) {
+    if (t < 0.18) return t / 0.18;
+    if (t > 0.8) return (1 - t) / 0.2;
+    return 1;
+  }
+  const DURS = { wave: 3400, walk: 3600, jump: 1700, look: 2600, cheer: 2800 };
+  const D2R = Math.PI / 180;
+
+  function pose(now) {
+    const p = {
+      dy: Math.sin(now / 1500) * 0.15,   // дыхание
+      lim: {
+        rarm: { rx: Math.sin(now / 1700) * 1.5 * D2R },
+        larm: { rx: -Math.sin(now / 1700) * 1.5 * D2R },
+        rleg: {}, lleg: {},
+        head: { ry: Math.sin(now / 2600) * 3 * D2R },
+      },
+    };
+    if (now - act.t0 > act.dur + 500) {
+      if (!nextAt) nextAt = now + 3000;
+      if (now >= nextAt) {
+        let name = ACTS[Math.floor(Math.random() * ACTS.length)];
+        if (name === prevAct) name = ACTS[(ACTS.indexOf(name) + 1) % ACTS.length];
+        prevAct = name;
+        act = { name, t0: now, dur: DURS[name] || 3000 };
+        nextAt = now + 15000;
+      } else {
+        return p;
+      }
+    }
+    const t = Math.min(1, (now - act.t0) / act.dur);
+    const e = Math.max(0, Math.min(1, env(t)));
+    if (act.name === 'wave') {
+      const wob = t > 0.2 && t < 0.82 ? Math.sin(now / 105) * 14 : 0;
+      p.lim.rarm.rz = (172 * e + wob) * D2R;
+      p.lim.head.ry = -7 * e * D2R;
+    } else if (act.name === 'walk') {
+      const s2 = Math.sin(now / 150);
+      p.lim.rleg.rx = s2 * 30 * e * D2R;
+      p.lim.lleg.rx = -s2 * 30 * e * D2R;
+      p.lim.rarm.rx = -s2 * 24 * e * D2R;
+      p.lim.larm.rx = s2 * 24 * e * D2R;
+      p.dy += (Math.abs(Math.cos(now / 150)) * 0.5 - 0.25) * e;
+    } else if (act.name === 'jump') {
+      const up = Math.sin(Math.PI * t);
+      p.dy = -up * 2.2;
+      p.lim.rarm.rz = 55 * up * D2R;
+      p.lim.larm.rz = -55 * up * D2R;
+      p.lim.rleg.rx = 20 * up * D2R;
+      p.lim.lleg.rx = 20 * up * D2R;
+    } else if (act.name === 'look') {
+      p.lim.head.ry = Math.sin(now / 260) * 26 * e * D2R;
+    } else if (act.name === 'cheer') {
+      const wob = Math.sin(now / 150) * 9;
+      p.lim.rarm.rz = (162 + wob) * e * D2R;
+      p.lim.larm.rz = -(162 + wob) * e * D2R;
+      p.dy += -Math.sin(Math.PI * t) * 0.5;
+    }
+    return p;
+  }
+
+  function draw() {
+    const c = canvasEl();
+    if (!c) return;
+    const ctx = c.getContext('2d');
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.imageSmoothingEnabled = false;   // чёткие пиксели, как в самой игре
+    if (!tex || !tex.naturalWidth) return;
+    const now = performance.now();
+    const p = pose(now);
+    try { window.__skinAct = act.name; } catch (_) { /* ignore */ }
+    const legacy = tex.height <= 32;
+    // мягкая тень под ногами
+    ctx.save();
+    const shx = 120, shy = 368;
+    const shg = ctx.createRadialGradient(shx, shy, 4, shx, shy, 58);
+    shg.addColorStop(0, 'rgba(0,0,0,.42)');
+    shg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = shg;
+    ctx.translate(shx, shy);
+    ctx.scale(1, 0.12);
+    ctx.translate(-shx, -shy);
+    ctx.beginPath();
+    ctx.arc(shx, shy, 58, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.save();
+    ctx.translate(0, p.dy * U);
+
+    // Сортировка частей по глубине: дальние (мин. z больше) рисуем первыми.
+    const items = PARTS.map((part) => {
+      const rot = p.lim[part.key] || {};
+      const pv = part.piv || [(part.x0 + part.x1) / 2, part.y0, part.d / 2];
+      let zMin = Infinity;
+      for (const cx of [part.x0, part.x1]) {
+        for (const cy of [part.y0, part.y1]) {
+          for (const cz of [0, part.d]) {
+            const q = partPoint([cx, cy, cz], pv, rot);
+            const zr = q[0] * SINY + q[2] * COSY;
+            if (zr < zMin) zMin = zr;
+          }
+        }
+      }
+      return { part, rot, zMin: part.key === 'head' ? zMin - 3 : zMin };
+    }).sort((a, b) => b.zMin - a.zMin);
+    for (const it of items) drawPart(it.part, it.rot, legacy);
+    ctx.restore();
+  }
+
+  function loop() {
+    raf = requestAnimationFrame(loop);
+    const now = performance.now();
+    if (now - lastDraw < 32) return;
+    lastDraw = now;
+    if (document.hidden) return;
+    draw();
+  }
+
+  return {
+    setSkin,
+    start() { if (!raf) loop(); },
+    force(name) {
+      act = { name: String(name || 'idle'), t0: performance.now(), dur: DURS[name] || 3200 };
+      nextAt = performance.now() + 60000;
+    },
+  };
+})();
 function renderAccountDropdown() {
   const btnText = $('#accDDText');
   const ava = $('#accDDAva');
@@ -220,8 +523,14 @@ function renderAccountDropdown() {
     paintAvatar(ava, null);
   }
   const accounts = S.config.accounts || [];
+  const extras =
+    '<div class="dd-sep"></div>' +
+    '<button class="dd-item dd-act" data-act="add"><span class="dd-item-main"><b>Добавить аккаунт</b><small>Офлайн, Microsoft или Ely.by</small></span></button>' +
+    (acc
+      ? `<button class="dd-item dd-act danger" data-act="del"><span class="dd-item-main"><b>Удалить аккаунт</b><small>${esc(acc.name)}</small></span></button>`
+      : '');
   if (!accounts.length) {
-    menu.innerHTML = '<div class="dd-empty">Аккаунтов пока нет — нажмите «+»</div>';
+    menu.innerHTML = '<div class="dd-empty">Аккаунтов пока нет</div>' + extras;
   } else {
     menu.innerHTML = accounts.map((a) => {
       const isActive = a.id === S.config.activeAccountId;
@@ -230,7 +539,7 @@ function renderAccountDropdown() {
         <span class="dd-item-main"><b>${esc(a.name)}</b><small>${esc(acctTypeLabel(a.type))}${a.email ? ' · ' + esc(a.email) : ''}</small></span>
         ${isActive ? '<span class="dd-item-check">✓</span>' : ''}
       </button>`;
-    }).join('');
+    }).join('') + extras;
     for (const a of accounts) {
       const slot = menu.querySelector(`[data-ava-of="${a.id}"]`);
       if (slot) paintAvatar(slot, a);
@@ -294,6 +603,65 @@ function renderMain() {
   if (heroChip) {
     heroChip.classList.toggle('is-launch', game.status === 'launching');
     heroChip.classList.toggle('is-run', game.status === 'running');
+  }
+  // Чипы-факты под кнопкой: загрузчик / аккаунт / память.
+  const factLoader = $('#factLoader');
+  if (factLoader) {
+    let lv2 = '';
+    if (prof && prof.loaderVersion && prof.loader !== 'vanilla') {
+      lv2 = ' ' + (prof.loader === 'optifine' ? String(prof.loaderVersion).replace('/', ' ') : prof.loaderVersion);
+    }
+    factLoader.textContent = prof ? loaderLabel(prof.loader) + lv2 : '—';
+  }
+  const factAcc = $('#factAcc');
+  if (factAcc) factAcc.textContent = acc ? acc.name : '—';
+  const factRam = $('#factRam');
+  if (factRam) {
+    const stg = S && S.config && S.config.settings ? S.config.settings : null;
+    if (stg) {
+      if (stg.autoMemory) {
+        factRam.textContent = 'Память: авто';
+      } else {
+        const mb = Number(stg.maxRamMb || 0);
+        if (mb >= 1024) {
+          const g = Math.round((mb / 1024) * 10) / 10;
+          factRam.textContent = String(g).replace('.', ',') + ' ГБ ОЗУ';
+        } else {
+          factRam.textContent = mb + ' МБ ОЗУ';
+        }
+      }
+    } else {
+      factRam.textContent = '—';
+    }
+  }
+  // Панель «Информация»: версия лаунчера и Java.
+  const qVersion = $('#qVersion');
+  if (qVersion) qVersion.textContent = S && S.version ? 'v' + S.version : '—';
+  const qJavaEl = $('#qJava');
+  if (qJavaEl) {
+    const jp = S && S.config && S.config.settings ? String(S.config.settings.javaPath || '') : '';
+    if (jp) {
+      const parts = jp.split(/[\\/]/).filter(Boolean);
+      qJavaEl.textContent = parts[parts.length - 1] || jp;
+      qJavaEl.title = jp;
+    } else {
+      qJavaEl.textContent = 'Автоматически';
+      qJavaEl.title = '';
+    }
+  }
+  // Живая 3D-фигурка в центре сцены: скин активного аккаунта или свой загруженный.
+  const skinBox = document.querySelector('.hero-skin');
+  if (skinBox) {
+    if (acc) {
+      const skinKey = acc.type === 'microsoft' && acc.uuid ? String(acc.uuid).replace(/-/g, '') : String(acc.name || '');
+      let skinTex;
+      if (acc.customSkin) skinTex = acc.customSkin;
+      else if (acc.type === 'elyby') skinTex = 'https://skinsystem.ely.by/skins/' + encodeURIComponent(acc.name || '') + '.png';
+      else skinTex = 'https://mc-heads.net/skin/' + encodeURIComponent(skinKey);
+      SkinStage.setSkin(skinTex);
+    } else {
+      SkinStage.setSkin('');
+    }
   }
   const btn = $('#playBtn');
   const btnText = $('#playBtnText');
@@ -952,6 +1320,8 @@ function updateFooterStats(st) {
   if (launch) launch.textContent = st.lastLaunchMs ? 'Запуск: ' + Math.round(st.lastLaunchMs) + ' мс' : 'Запуск: —';
   const ram = $('#statRam');
   if (ram) ram.textContent = 'RAM: ' + Math.max(0, Math.round(st.memMb || 0)) + ' МБ';
+  const qLast = $('#qLast');
+  if (qLast) qLast.textContent = st.lastLaunchMs ? Math.round(st.lastLaunchMs) + ' мс' : '—';
 }
 function renderSettings() {
   if (!S) return;
@@ -1130,6 +1500,22 @@ function bind() {
     if (!e.target.closest('#verDD')) $('#verDDMenu').classList.add('hidden');
   });
   $('#accDDMenu').addEventListener('click', async (e) => {
+    const act = e.target.closest('.dd-item[data-act]');
+    if (act) {
+      $('#accDDMenu').classList.add('hidden');
+      if (act.dataset.act === 'add') {
+        openModal('ovAccounts');
+      } else if (act.dataset.act === 'del') {
+        const a = activeAccount();
+        if (!a) return;
+        if (!confirm(`Удалить аккаунт «${a.name}»?`)) return;
+        S = await api.removeAccount(a.id);
+        renderAll();
+        refreshInstalled();
+        toast('Аккаунт удалён');
+      }
+      return;
+    }
     const item = e.target.closest('.dd-item[data-aid]');
     if (!item) return;
     $('#accDDMenu').classList.add('hidden');
@@ -1169,7 +1555,9 @@ function bind() {
   $('#playBtn').addEventListener('click', startPlay);
   $('#btnMods').addEventListener('click', () => openModal('ovAddons'));
   $('#navVersions').addEventListener('click', openVersionsModal);
-
+  $('#navFolder').addEventListener('click', () => api.openGameDir());
+  $('#navSupport').addEventListener('click', () => api.openExternal('https://lymucloud.ru/support'));
+  SkinStage.start();
   // modal common close
   document.addEventListener('click', (e) => {
     const closer = e.target.closest('[data-close]');

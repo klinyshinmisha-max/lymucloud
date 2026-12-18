@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, shell, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, screen, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -918,6 +918,47 @@ function setupIpc() {
     if (cfg.activeAccountId === id) cfg.activeAccountId = cfg.accounts[0] ? cfg.accounts[0].id : null;
     store.save();
     return appState();
+  });
+
+  ipcMain.handle('accounts:pickSkin', async () => {
+    try {
+      const cfg = store.load();
+      const acc = cfg.accounts.find((a) => a.id === cfg.activeAccountId);
+      if (!acc) return { ok: false, error: 'Сначала добавьте аккаунт' };
+      const res = await dialog.showOpenDialog(win, {
+        title: 'Выберите файл скина (PNG 64×64 или 64×32)',
+        properties: ['openFile'],
+        filters: [{ name: 'Скин Minecraft (PNG)', extensions: ['png'] }],
+      });
+      if (res.canceled || !res.filePaths[0]) return { ok: false, canceled: true };
+      let img = nativeImage.createFromPath(res.filePaths[0]);
+      let size = img.getSize();
+      if (!size.width || !size.height) return { ok: false, error: 'Не удалось прочитать изображение' };
+      if (size.width > 64) {
+        img = img.resize({ width: 64 });
+        size = img.getSize();
+      }
+      const dimsOk = size.width === 64 && (size.height === 64 || size.height === 32);
+      if (!dimsOk) {
+        return { ok: false, error: 'Нужен стандартный скин: PNG 64×64 или 64×32 пикселя (выбранный файл — ' + size.width + '×' + size.height + ')' };
+      }
+      const dataUrl = img.toDataURL();
+      if (!dataUrl || dataUrl.length > 400000) return { ok: false, error: 'Не удалось обработать файл скина' };
+      acc.customSkin = dataUrl;
+      store.save();
+      return { ok: true, state: appState() };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    }
+  });
+  ipcMain.handle('accounts:resetSkin', () => {
+    const cfg = store.load();
+    const acc = cfg.accounts.find((a) => a.id === cfg.activeAccountId);
+    if (acc && acc.customSkin) {
+      delete acc.customSkin;
+      store.save();
+    }
+    return { ok: true, state: appState() };
   });
 
   ipcMain.handle('accounts:microsoftStart', async (_e, clientIdFromUi) => {

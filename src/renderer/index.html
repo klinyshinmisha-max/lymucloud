@@ -59,6 +59,16 @@
         <span>Настройки</span>
       </button>
 
+      <button class="side-item" id="navFolder">
+        <svg viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+        <span>Папка игры</span>
+      </button>
+
+      <button class="side-item" id="navSupport">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        <span>Поддержка</span>
+      </button>
+
       <div class="side-acc dd up" id="accDD">
         <button class="dd-btn side-acc-btn" id="accDDBtn">
           <span class="dd-ava" id="accDDAva">?</span>
@@ -82,19 +92,8 @@
 
     <main class="stage">
       <section class="hero">
-        <div class="hero-top">
-          <span class="hero-chip" id="heroChip"><i></i><span id="heroState">Готов к запуску</span></span>
-          <span class="lc-hint" id="playTimeHint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span id="playTimeHintText">—</span></span>
-        </div>
-        <h1 class="hero-title" id="heroTitle">Minecraft</h1>
-        <p class="hero-sub" id="heroSub">Выберите версию и нажмите «Играть»</p>
-        <button class="play-btn" id="playBtn">
-          <span class="play-ico" id="playIco"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></span>
-          <span id="playBtnText">ИГРАТЬ</span>
-        </button>
-        <div class="launch-progress hidden" id="playProgress">
-          <div class="lp-head"><span id="playProgStage">Подготовка…</span><span id="playProgPct"></span></div>
-          <div class="lp-bar"><i id="playProgBar"></i></div>
+        <div class="hero-skin">
+          <canvas id="skinCanvas" width="240" height="380" aria-hidden="true"></canvas>
         </div>
       </section>
 
@@ -120,6 +119,14 @@
           <button class="tool-btn danger" id="verDelBtn" title="Удалить версию" aria-label="Удалить версию">
             <svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
           </button>
+          <button class="play-btn" id="playBtn">
+            <span class="play-ico" id="playIco"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></span>
+            <span id="playBtnText">ИГРАТЬ</span>
+          </button>
+        </div>
+        <div class="launch-progress hidden" id="playProgress">
+          <div class="lp-head"><span id="playProgStage">Подготовка…</span><span id="playProgPct"></span></div>
+          <div class="lp-bar"><i id="playProgBar"></i></div>
         </div>
       </section>
     </main>
