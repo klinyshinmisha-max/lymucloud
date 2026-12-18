@@ -282,8 +282,10 @@ async function handlePlay({ profileId, accountId } = {}) {
     javaPath,
     gameProfile: { name: account.name, id: account.uuid },
     accessToken: account.accessToken,
-    // Для офлайн-аккаунтов 'mojang' (а не 'legacy'), иначе modern Minecraft блокирует кнопку Мультиплеер.
-    userType: account.type === 'microsoft' ? 'msa' : 'mojang',
+    // Офлайн-аккаунты тоже запускаем как 'msa' (как HMCL): при 'legacy'/'mojang' Minecraft 1.16+
+    // показывает «Multiplayer is disabled. Please check your Microsoft account settings.»
+    // и не даёт открыть список серверов. Для online-mode=false серверов этого достаточно.
+    userType: 'msa',
     launcherName: 'LymuCloud Launcher',
     launcherBrand: 'LymuCloud',
     gameName: 'Minecraft',
