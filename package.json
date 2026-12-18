@@ -1,8 +1,9 @@
 {
   "name": "lymucloud-launcher",
   "productName": "LymuCloud Launcher",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "description": "LymuCloud Launcher — быстрый, лёгкий и понятный лаунчер Minecraft",
+  "homepage": "https://launcher.lymucloud.ru",
   "main": "src/main/main.js",
   "author": "LymuCloud",
   "license": "MIT",
@@ -11,6 +12,7 @@
     "start": "electron .",
     "postinstall": "node node_modules/electron/install.js",
     "dist": "electron-builder --win nsis --x64",
+    "dist:linux": "electron-builder --linux AppImage deb rpm --x64",
     "dist:dir": "electron-builder --win dir --x64"
   },
   "build": {
@@ -47,6 +49,46 @@
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Game",
+      "maintainer": "LymuCloud <noreply@lymucloud.ru>",
+      "synopsis": "Minecraft launcher",
+      "description": "LymuCloud Launcher — быстрый, лёгкий и понятный лаунчер Minecraft",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "rpm",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "LymuCloudLauncher-${version}-${arch}.${ext}"
+    },
+    "mac": {
+      "category": "public.app-category.games",
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "LymuCloudLauncher-${version}-mac-${arch}.${ext}"
     }
   },
   "dependencies": {

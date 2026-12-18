@@ -649,20 +649,6 @@ function renderMain() {
       qJavaEl.title = '';
     }
   }
-  // Живая 3D-фигурка в центре сцены: скин активного аккаунта или свой загруженный.
-  const skinBox = document.querySelector('.hero-skin');
-  if (skinBox) {
-    if (acc) {
-      const skinKey = acc.type === 'microsoft' && acc.uuid ? String(acc.uuid).replace(/-/g, '') : String(acc.name || '');
-      let skinTex;
-      if (acc.customSkin) skinTex = acc.customSkin;
-      else if (acc.type === 'elyby') skinTex = 'https://skinsystem.ely.by/skins/' + encodeURIComponent(acc.name || '') + '.png';
-      else skinTex = 'https://mc-heads.net/skin/' + encodeURIComponent(skinKey);
-      SkinStage.setSkin(skinTex);
-    } else {
-      SkinStage.setSkin('');
-    }
-  }
   const btn = $('#playBtn');
   const btnText = $('#playBtnText');
   const ico = $('#playIco');
@@ -1557,7 +1543,6 @@ function bind() {
   $('#navVersions').addEventListener('click', openVersionsModal);
   $('#navFolder').addEventListener('click', () => api.openGameDir());
   $('#navSupport').addEventListener('click', () => api.openExternal('https://lymucloud.ru/support'));
-  SkinStage.start();
   // modal common close
   document.addEventListener('click', (e) => {
     const closer = e.target.closest('[data-close]');
