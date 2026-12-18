@@ -21,7 +21,6 @@ const updater = require('./updater');
 const downloader = require('./downloader');
 const offlinefix = require('./offlinefix');
 const elyby = require('./elyby');
-const discordRpc = require('./discord-rpc');
 const { Version, MinecraftFolder, launch, LaunchPrecheck } = require('@xmcl/core');
 
 let win = null;
@@ -39,27 +38,6 @@ const LOADER_LABELS = {
   neoforge: 'NeoForge',
   optifine: 'OptiFine'
 };
-
-// Активность в Discord (Rich Presence): видно, что человек в лаунчере и во что играет.
-function discordActivityIdle() {
-  return {
-    details: 'В лаунчере',
-    state: 'Готов к запуску',
-    assets: { large_image: 'logo', large_text: 'LymuCloud Launcher' },
-    buttons: [{ label: 'LymuCloud', url: 'https://lymucloud.ru' }]
-  };
-}
-
-function discordActivityPlaying(profile, startedAt) {
-  const loader = LOADER_LABELS[profile.loader] || 'Minecraft';
-  return {
-    details: 'Играет: Minecraft ' + profile.mcVersion,
-    state: loader,
-    timestamps: { start: startedAt },
-    assets: { large_image: 'logo', large_text: 'LymuCloud Launcher' },
-    buttons: [{ label: 'LymuCloud', url: 'https://lymucloud.ru' }]
-  };
-}
 
 function send(channel, payload) {
   try {
@@ -570,8 +548,6 @@ async function handlePlay({ profileId, accountId } = {}) {
   // v1.0.10: страховка — если игра всё же открылась окном, программно «нажмём» ей F11
   // (только при включённом «полном экране»; если игра уже в полном экране — ничего не делает).
   if (cfg.settings.fullscreen) scheduleAutoFullscreen(proc.pid);
-  // Активность в Discord: показываем, во что играем.
-  discordRpc.setActivity(discordActivityPlaying(profile, gameStartedAt));
   const cfgNow = store.load();
   cfgNow.stats.lastLaunchMs = lastLaunchMs;
   store.save();
@@ -600,8 +576,6 @@ async function handlePlay({ profileId, accountId } = {}) {
       stats: appStats(),
       state: appState()
     });
-    // Активность в Discord: игра закрыта — возвращаемся к «В лаунчере».
-    discordRpc.setActivity(discordActivityIdle());
   };
 
   if (proc.stdout) proc.stdout.on('data', (d) => log(d.toString('utf8')));
@@ -1043,18 +1017,9 @@ if (!gotLock) {
     try { downloader.setSpeedLimit(store.load().settings.speedLimitKb); } catch (_) {}
     setupIpc();
     createWindow();
-    // Активность в Discord (если Discord запущен — она появится сразу; если нет — при его запуске).
-    try {
-      discordRpc.start();
-      discordRpc.setActivity(discordActivityIdle());
-    } catch (_) {}
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();
     });
-  });
-
-  app.on('will-quit', () => {
-    try { discordRpc.stop(); } catch (_) {}
   });
 
   app.on('window-all-closed', () => {

@@ -1,9 +1,9 @@
 {
-  "version": "1.0.15",
-  "url": "https://github.com/klinyshinmisha-max/lymucloud/releases/download/v1.0.15/LymuCloudLauncher-Setup.exe",
-  "sha256": "76cbf76f3d252335d1a8e92f9108f240491b7ea8626cbcb6f403af13fe63c0ab",
-  "size": 121852195,
+  "version": "1.0.16",
+  "url": "https://github.com/klinyshinmisha-max/lymucloud/releases/download/v1.0.16/LymuCloudLauncher-Setup.exe",
+  "sha256": "7bc5b1fbe867d25ca661b0ee35983aef4a9bd05df19f01bf7f9622ec2af20864",
+  "size": 121932149,
   "virustotal": "https://www.virustotal.com/gui/url/2b872bddaa8cfd68de9f222ecbc784fb1e279f45fc727dc60b503e5c9c974ad1?nocache=1",
-  "publishedAt": "2026-12-19T00:30:00Z",
-  "notes": "Что нового в 1.0.15:\n• Исправлено: список версий (переключатель внизу экрана) открывался за край окна — теперь он раскрывается вверх, и можно спокойно выбрать любую установленную версию.\n\nИз версии 1.0.14:\n• Главный экран: чистая сцена, выбор версии и кнопка «Играть».\n• Есть сборки для Linux (.AppImage, .deb, .rpm) и macOS (.zip) — ссылки на GitHub Releases.\n\nИз версии 1.0.11:\n• Активность в Discord: видно, что вы в лаунчере и во что играете."
+  "publishedAt": "2026-12-19T01:30:00Z",
+  "notes": "Что нового в 1.0.16:\n• Убрана активность в Discord — лаунчер больше не показывает ваш статус «в лаунчере» и «играет» в Discord.\n\nИз версии 1.0.15:\n• Исправлен список версий: он открывался за край окна — теперь раскрывается вверх, и можно выбрать любую установленную версию.\n\nИз версии 1.0.14:\n• Главный экран: чистая сцена, выбор версии и кнопка «Играть»; сборки для Linux (.AppImage, .deb, .rpm) и macOS (.zip)."
 }
