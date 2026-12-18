@@ -106,6 +106,7 @@ async function downloadUpdate(info, onProgress) {
   if (downloading) throw new Error('Обновление уже скачивается');
   downloading = true;
   const dir = updateDir();
+  updateLog(`download start; version=${info.version} url=${info.url}`);
   const safeVer = String(info.version || 'new').replace(/[^A-Za-z0-9._-]/g, '_');
   const dest = path.join(dir, `LymuCloudLauncher-Setup-${safeVer}.exe`);
   const tmp = dest + '.part';
@@ -156,6 +157,7 @@ async function downloadUpdate(info, onProgress) {
     try { fs.readSync(fd, magic, 0, 2, 0); } finally { fs.closeSync(fd); }
     if (magic[0] !== 0x4d || magic[1] !== 0x5a) throw new Error('Скачанный файл не является установщиком Windows');
     fs.renameSync(tmp, dest);
+    updateLog(`download done; size=${fs.statSync(dest).size}`);
     pendingUpdate = { file: dest, version: info.version };
     report({ pct: 100, received, total: total || received });
     return { ok: true, version: info.version, size: fs.statSync(dest).size };
@@ -169,26 +171,74 @@ async function downloadUpdate(info, onProgress) {
   }
 }
 
+function updateLogFile() {
+  return path.join(updateDir(), 'install.log');
+}
+
+function updateLog(message) {
+  try {
+    fs.appendFileSync(updateLogFile(), `${new Date().toISOString()} ${message}\r\n`);
+  } catch (_) {}
+}
+
+function buildWindowsInstallScript(file, appExe, logFile) {
+  const q = (s) => String(s).replace(/'/g, "''");
+  // Отдельный скрипт: ждёт выхода лаунчера, ставит обновление и при успехе запускает новую версию.
+  // Запускается через `cmd /c start`, поэтому не зависит от родительского процесса Electron.
+  const lines = [
+    `$ErrorActionPreference = 'Continue'`,
+    `$log = '${q(logFile)}'`,
+    `function L($m) { try { Add-Content -Path $log -Value ("$(Get-Date -Format o) " + $m) } catch {} }`,
+    `L 'helper started'`,
+    `$deadline = (Get-Date).AddSeconds(90)`,
+    `while ((Get-Process -Name 'LymuCloud Launcher' -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) { Start-Sleep -Milliseconds 300 }`,
+    `Start-Sleep -Milliseconds 800`,
+    `L 'starting installer'`,
+    `try {`,
+    `  $p = Start-Process -FilePath '${q(file)}' -ArgumentList '/S','--updated','--force-run' -PassThru`,
+    `  $null = $p.WaitForExit(600000)`,
+    `  L ("installer exit " + $p.ExitCode)`,
+    `  if ($p.ExitCode -eq 0) {`,
+    `    Start-Sleep -Milliseconds 1200`,
+    `    Start-Process -FilePath '${q(appExe)}' -ArgumentList '--updated'`,
+    `    L 'app started'`,
+    `  } else { L 'installer failed' }`,
+    `} catch { L ("error: " + $_.Exception.Message) }`
+  ];
+  return lines.join('; ');
+}
+
 function installUpdate() {
   if (!pendingUpdate || !fs.existsSync(pendingUpdate.file)) {
     throw new Error('Обновление ещё не скачано');
   }
   const file = pendingUpdate.file;
+  updateLog(`install requested; installer=${file} app=${process.execPath}`);
   if (process.platform === 'win32') {
-    const esc = file.replace(/'/g, "''");
-    // /S — тихая установка, --updated — режим обновления, --force-run — запустить новую версию после установки.
-    const command = `Start-Sleep -Milliseconds 2400; Start-Process -FilePath '${esc}' -ArgumentList '/S','--updated','--force-run'`;
-    const ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', command], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true
-    });
-    ps.unref();
+    const script = buildWindowsInstallScript(file, process.execPath, updateLogFile());
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    let spawned = false;
+    try {
+      const ps = spawn('cmd.exe', [
+        '/c', 'start', '',
+        'powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-EncodedCommand', encoded
+      ], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true
+      });
+      ps.on('error', (e) => updateLog('spawn error: ' + (e && e.message)));
+      ps.unref();
+      spawned = true;
+    } catch (e) {
+      updateLog('spawn failed: ' + (e && e.message));
+    }
+    if (!spawned) throw new Error('Не удалось запустить установщик обновления');
   } else {
     const p = spawn(file, ['/S', '--updated', '--force-run'], { detached: true, stdio: 'ignore' });
     p.unref();
   }
-  setTimeout(() => { try { app.quit(); } catch (_) {} }, 500);
+  setTimeout(() => { try { app.quit(); } catch (_) {} }, 800);
   return true;
 }
 

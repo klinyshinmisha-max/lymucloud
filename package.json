@@ -1,7 +1,7 @@
 {
   "name": "lymucloud-launcher",
   "productName": "LymuCloud Launcher",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "description": "LymuCloud Launcher — быстрый, лёгкий и понятный лаунчер Minecraft",
   "main": "src/main/main.js",
   "author": "LymuCloud",
