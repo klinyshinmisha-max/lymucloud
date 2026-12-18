@@ -84,6 +84,29 @@ function profileUsesFullscreen(profileDir) {
   }
 }
 
+// v1.0.9: современные версии Minecraft включают «эксклюзивный полный экран» (exclusiveFullscreen),
+// из-за которого монитор реально переключает режим (разрешение/частоту) и рабочий стол «ломается».
+// Если в options.txt профиля этот параметр есть — выключаем его; для новых версий, где он ещё
+// не появился в файле, добавляем его сразу после строки fullscreen (старые версии его игнорируют).
+function patchExclusiveFullscreen(profileDir, mcVersion) {
+  try {
+    const file = path.join(profileDir, 'options.txt');
+    if (!fs.existsSync(file)) return;
+    const text = fs.readFileSync(file, 'utf8');
+    if (/^exclusiveFullscreen:/m.test(text)) {
+      const next = text.replace(/^exclusiveFullscreen:\w+/m, 'exclusiveFullscreen:false');
+      if (next !== text) fs.writeFileSync(file, next);
+      return;
+    }
+    const m = String(mcVersion || '').match(/^(\d+)\.(\d+)/);
+    const major = m ? Number(m[1]) : 0;
+    const minor = m ? Number(m[2]) : 0;
+    const modern = major >= 2 || (major === 1 && minor >= 21);
+    if (!modern || !/^fullscreen:/m.test(text)) return;
+    fs.writeFileSync(file, text.replace(/^(fullscreen:\w+)$/m, '$1\nexclusiveFullscreen:false'));
+  } catch (_) {}
+}
+
 function autoMemoryMb() {
   const totalMb = Math.floor(os.totalmem() / 1048576);
   const half = Math.round((totalMb * 0.5) / 64) * 64;
@@ -361,14 +384,18 @@ async function handlePlay({ profileId, accountId } = {}) {
   const maxMemory = effectiveMaxMemory(cfg);
   const minMemory = Math.min(Number(cfg.settings.minRamMb) || 512, maxMemory);
 
-  // Разрешение игры: если игра запускается на весь экран (полный экран включён в options.txt
-  // профиля или в настройках), стартуем её в размере рабочего стола — тогда Windows не
-  // переключает режим монитора на маленькое разрешение и рабочий стол не «ломается».
-  // В оконном режиме — как раньше (854×480 по умолчанию).
+  // Разрешение игры: окно всегда создаём в размере рабочего стола (если включён «полный экран»
+  // или он включён в самой игре), иначе — настроенный размер. ВАЖНО: аргумент --fullscreen
+  // игре НЕ передаём (см. resolution.fullscreen: false ниже) — раньше он принудительно включал
+  // полный экран на каждом запуске, а это переключало режим монитора (разрешение/частоту)
+  // и «ломало» рабочий стол. В полный экран игрок при желании уходит сам по F11 — игра
+  // запомнит это в options.txt.
   const desk = primaryDisplaySize();
-  const gameFullscreen = profileUsesFullscreen(profileDir) || !!cfg.settings.fullscreen;
-  const winW = gameFullscreen ? desk.width : (Number(cfg.settings.width) || 854);
-  const winH = gameFullscreen ? desk.height : (Number(cfg.settings.height) || 480);
+  const bigWindow = !!cfg.settings.fullscreen || profileUsesFullscreen(profileDir);
+  const winW = bigWindow ? desk.width : (Number(cfg.settings.width) || 854);
+  const winH = bigWindow ? desk.height : (Number(cfg.settings.height) || 480);
+  // Эксклюзивный полный экран новых версий (SDL) тоже переключает режим монитора — выключаем.
+  patchExclusiveFullscreen(profileDir, profile.mcVersion);
 
   const opts = {
     version,
@@ -396,7 +423,9 @@ async function handlePlay({ profileId, accountId } = {}) {
     resolution: {
       width: winW,
       height: winH,
-      fullscreen: !!cfg.settings.fullscreen
+      // v1.0.9: никогда не передаём --fullscreen игре принудительно (это переключало режим
+      // монитора при запуске). Полный экран — только по F11 из самой игры.
+      fullscreen: false
     }
   };
   if (yggdrasilAgent) opts.yggdrasilAgent = yggdrasilAgent;
