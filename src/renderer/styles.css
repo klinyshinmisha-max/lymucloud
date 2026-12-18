@@ -1,4 +1,4 @@
-/* LymuCloud Launcher — тёмный интерфейс в стиле Obsy Launcher */
+/* LymuCloud Launcher — фирменный тёмный интерфейс (Onest, плоские панели, белые кнопки) */
 @font-face { font-family: 'Onest'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('assets/fonts/onest-cyrillic-ext.woff2') format('woff2'); unicode-range: U+0460-052F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F; }
 @font-face { font-family: 'Onest'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('assets/fonts/onest-cyrillic.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
 @font-face { font-family: 'Onest'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('assets/fonts/onest-latin-ext.woff2') format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -502,3 +502,132 @@ select.input option { background: #17171c; color: #f4f4f6; }
 .boost-mods .hint { width: 100%; margin-top: 2px; }
 #boostLoaderNote { display: block; margin-top: 7px; }
 .loader-grid.locked .loader-item { opacity: .38; pointer-events: none; }
+
+/* =====================================================================
+   ДИЗАЙН v2 (18.12.2026) — боковая панель + большая сцена.
+   Переопределяет старый «центральный» макет: замена на новый вид
+   (не копия других лаунчеров): сайдбар, гигантский заголовок версии,
+   широкая кнопка «Играть», панель выбора версии.
+   ===================================================================== */
+.shell { position: relative; z-index: 2; flex: 1 1 auto; min-height: 0; display: flex; }
+
+/* ---------- боковая панель ---------- */
+.side {
+  width: 234px; flex: 0 0 234px; display: flex; flex-direction: column;
+  padding: 18px 14px 14px;
+  background: rgba(9, 9, 12, .8);
+  border-right: 1px solid rgba(255, 255, 255, .055);
+}
+.side-brand { display: flex; align-items: center; gap: 11px; padding: 2px 6px 18px; }
+.side-logo { width: 40px; height: 40px; flex: 0 0 40px; display: grid; place-items: center; border-radius: 13px; background: rgba(255, 255, 255, .07); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); }
+.side-logo img { width: 27px; height: 27px; object-fit: contain; }
+.side-brand-tx { display: flex; flex-direction: column; line-height: 1.1; }
+.side-brand-tx b { font-size: 16px; font-weight: 720; letter-spacing: -.025em; color: #fff; }
+.side-brand-tx small { font-size: 10px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.side-nav { display: flex; flex-direction: column; gap: 3px; }
+.side-spacer { flex: 1; }
+.side-item {
+  display: flex; align-items: center; gap: 11px; width: 100%; height: 44px; padding: 0 12px;
+  border-radius: 12px; font-size: 13.5px; font-weight: 500; color: rgba(255, 255, 255, .6);
+  text-align: left; transition: background .15s, color .15s;
+}
+.side-item > svg { width: 18px; height: 18px; flex: 0 0 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.side-item > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-item:hover { background: rgba(255, 255, 255, .055); color: rgba(255, 255, 255, .92); }
+.side-item.is-active { background: rgba(255, 255, 255, .09); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09); }
+
+/* аккаунт внизу сайдбара */
+.side-acc { position: relative; margin-top: 10px; }
+.side-acc-btn {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 58px; padding: 0 10px;
+  border-radius: 14px; background: rgba(255, 255, 255, .045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .085); text-align: left;
+  transition: background .15s, box-shadow .15s;
+}
+.side-acc-btn:hover { background: rgba(255, 255, 255, .075); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.side-acc .dd-ava { width: 34px; height: 34px; flex: 0 0 34px; font-size: 14px; }
+.side-acc-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.side-acc-tx b { font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, .94); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-acc-tx small { font-size: 10.5px; color: var(--dim); }
+.side-acc-acts {
+  position: absolute; right: 8px; top: -32px; display: flex; gap: 6px;
+  opacity: 0; transform: translateY(3px); transition: opacity .15s, transform .15s; pointer-events: none;
+}
+.side-acc:hover .side-acc-acts { opacity: 1; transform: none; pointer-events: auto; }
+.mini-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 9px; background: rgba(255, 255, 255, .06); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .1); color: rgba(255, 255, 255, .75); transition: background .15s, color .15s; }
+.mini-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.mini-btn:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+.mini-btn.danger { color: rgba(248, 113, 113, .9); background: rgba(248, 113, 113, .08); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .2); }
+.mini-btn.danger:hover { background: rgba(248, 113, 113, .18); color: #fca5a5; }
+.mini-btn[disabled] { opacity: .35; pointer-events: none; }
+
+/* меню аккаунта открывается ВВЕРХ и чуть шире блока */
+.side-acc .dd-menu { top: auto; bottom: calc(100% + 8px); left: 0; right: auto; width: 268px; }
+
+/* ---------- сцена ---------- */
+.stage {
+  position: relative; z-index: 2; flex: 1 1 auto; min-width: 0;
+  display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+  gap: 16px; padding: 26px 30px 26px;
+}
+.hero { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; padding: 0 4px; }
+.hero-top { display: flex; align-items: center; gap: 16px; margin-bottom: 15px; }
+.hero-chip {
+  display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 13px;
+  border-radius: 999px; background: rgba(255, 255, 255, .05); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09);
+  font-size: 12px; font-weight: 500; color: rgba(255, 255, 255, .8);
+}
+.hero-chip i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px rgba(74, 222, 128, .65); }
+.hero-chip.is-launch i { background: var(--amber); box-shadow: 0 0 10px rgba(251, 191, 36, .65); }
+.hero-chip.is-run i { background: var(--blue); box-shadow: 0 0 10px rgba(96, 165, 250, .65); }
+.hero-title { max-width: 100%; font-size: 44px; font-weight: 750; letter-spacing: -.035em; line-height: 1.06; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-sub { margin-top: 10px; font-size: 13.5px; color: rgba(255, 255, 255, .5); }
+.stage .play-btn {
+  width: auto; min-width: 336px; height: 62px; margin-top: 28px; padding: 0 36px; border-radius: 18px;
+  gap: 11px; font-size: 16px; letter-spacing: .045em;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .38);
+}
+.stage .play-btn:hover { transform: translateY(-1px); box-shadow: 0 18px 42px rgba(0, 0, 0, .44); }
+.stage .play-btn:active { transform: scale(.99); }
+.stage .play-btn.is-stop { box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .38), 0 14px 36px rgba(0, 0, 0, .38); }
+.stage .launch-progress { width: 336px; margin-top: 14px; }
+
+/* ---------- панель версии ---------- */
+.ver-panel {
+  flex: 0 0 auto; padding: 15px 16px 16px; border-radius: 18px;
+  background: rgba(13, 13, 16, .82);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08), 0 18px 44px rgba(0, 0, 0, .32);
+}
+.ver-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding: 0 2px; }
+.ver-label { font-size: 10.5px; font-weight: 650; letter-spacing: .12em; text-transform: uppercase; color: rgba(255, 255, 255, .42); }
+.ver-row { display: flex; align-items: center; gap: 8px; }
+.ver-row .dd { flex: 1 1 auto; }
+.ver-row .dd-btn { height: 54px; border-radius: 14px; padding: 0 14px; }
+.ver-row .dd-txt { font-size: 14px; }
+.ver-row .dd-menu { top: calc(100% + 8px); }
+.tool-btn {
+  width: 54px; height: 54px; flex: 0 0 54px; display: grid; place-items: center;
+  border-radius: 14px; background: rgba(255, 255, 255, .045);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09);
+  color: rgba(255, 255, 255, .78);
+  transition: background .15s, color .15s, box-shadow .15s, transform .12s;
+}
+.tool-btn svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool-btn:hover { background: rgba(255, 255, 255, .09); color: #fff; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.tool-btn:active { transform: scale(.97); }
+.tool-btn[disabled] { opacity: .35; pointer-events: none; }
+.tool-btn.danger { color: rgba(248, 113, 113, .92); background: rgba(248, 113, 113, .055); box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .17); }
+.tool-btn.danger:hover { background: rgba(248, 113, 113, .14); color: #fca5a5; box-shadow: inset 0 0 0 1px rgba(248, 113, 113, .32); }
+
+/* компактнее при небольшом окне */
+@media (max-width: 1080px) {
+  .side { width: 208px; flex-basis: 208px; }
+  .stage { padding: 22px 22px 22px; }
+  .hero-title { font-size: 36px; }
+  .stage .play-btn { min-width: 300px; }
+}
+@media (max-height: 700px) {
+  .hero { justify-content: flex-start; }
+  .hero-title { font-size: 36px; }
+  .stage { padding-top: 18px; gap: 12px; }
+}

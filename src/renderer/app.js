@@ -209,11 +209,14 @@ function renderAccountDropdown() {
   const menu = $('#accDDMenu');
   if (!S) return;
   const acc = activeAccount();
+  const btnSub = $('#accDDSub');
   if (acc) {
-    btnText.textContent = `${acc.name} (${acctTypeLabel(acc.type)})`;
+    btnText.textContent = acc.name;
+    if (btnSub) btnSub.textContent = acctTypeLabel(acc.type) + '-профиль';
     paintAvatar(ava, acc);
   } else {
     btnText.textContent = 'Нет аккаунта';
+    if (btnSub) btnSub.textContent = 'Нажмите «+», чтобы добавить';
     paintAvatar(ava, null);
   }
   const accounts = S.config.accounts || [];
@@ -269,6 +272,28 @@ function renderMain() {
   if (hintText) {
     const ms = S.stats && S.stats.activePlayMs ? S.stats.activePlayMs : (prof && prof.playMs) || 0;
     hintText.textContent = prof ? 'Сыграно ' + fmtShortTime(ms) : '—';
+  }
+  // Новая сцена: большой заголовок версии, подпись и статус.
+  const heroTitle = $('#heroTitle');
+  if (heroTitle) heroTitle.textContent = prof ? prof.name : 'Minecraft';
+  const heroSub = $('#heroSub');
+  if (heroSub) {
+    if (prof) {
+      let lv = '';
+      if (prof.loaderVersion && prof.loader !== 'vanilla') {
+        lv = ' ' + (prof.loader === 'optifine' ? String(prof.loaderVersion).replace('/', ' ') : prof.loaderVersion);
+      }
+      heroSub.textContent = 'Minecraft ' + prof.mcVersion + ' · ' + loaderLabel(prof.loader) + lv + (acc ? ' · ' + acc.name : '');
+    } else {
+      heroSub.textContent = 'Выберите или установите версию — и нажмите «Играть»';
+    }
+  }
+  const heroState = $('#heroState');
+  if (heroState) heroState.textContent = game.status === 'running' ? 'Игра идёт' : game.status === 'launching' ? 'Запуск…' : 'Готов к запуску';
+  const heroChip = $('#heroChip');
+  if (heroChip) {
+    heroChip.classList.toggle('is-launch', game.status === 'launching');
+    heroChip.classList.toggle('is-run', game.status === 'running');
   }
   const btn = $('#playBtn');
   const btnText = $('#playBtnText');
@@ -1143,6 +1168,7 @@ function bind() {
   });
   $('#playBtn').addEventListener('click', startPlay);
   $('#btnMods').addEventListener('click', () => openModal('ovAddons'));
+  $('#navVersions').addEventListener('click', openVersionsModal);
 
   // modal common close
   document.addEventListener('click', (e) => {

@@ -30,46 +30,79 @@
     </div>
   </header>
 
-  <div class="topbar">
-    <div class="brand">
-      <span class="brand-logo"><img src="assets/logo.png" alt=""></span>
-      <span class="brand-name">LymuCloud</span>
-    </div>
-    <div class="top-actions">
-      <button class="top-icon" id="btnSettings" title="Настройки" aria-label="Настройки">
-        <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
-      </button>
-    </div>
-  </div>
+  <div class="shell">
+    <aside class="side">
+      <div class="side-brand">
+        <span class="side-logo"><img src="assets/logo.png" alt=""></span>
+        <span class="side-brand-tx"><b>LymuCloud</b><small>Launcher</small></span>
+      </div>
 
-  <main class="stage">
-    <section class="launch-card">
-      <div class="lc-block">
-        <div class="lc-label">Выберите профиль</div>
-        <div class="lc-row">
-          <div class="dd" id="accDD">
-            <button class="dd-btn" id="accDDBtn">
-              <span class="dd-ava" id="accDDAva">?</span>
-              <span class="dd-txt" id="accDDText">Нет аккаунта</span>
-              <span class="dd-chev"><svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></span>
-            </button>
-            <div class="dd-menu hidden" id="accDDMenu"></div>
-          </div>
-          <button class="round-btn" id="accAddBtn" title="Добавить аккаунт" aria-label="Добавить аккаунт">
+      <nav class="side-nav">
+        <button class="side-item is-active" id="navHome">
+          <svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+          <span>Играть</span>
+        </button>
+        <button class="side-item" id="navVersions">
+          <svg viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>
+          <span>Версии</span>
+        </button>
+        <button class="side-item" id="btnMods">
+          <svg viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+          <span>Моды и модпаки</span>
+        </button>
+      </nav>
+
+      <div class="side-spacer"></div>
+
+      <button class="side-item" id="btnSettings">
+        <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+        <span>Настройки</span>
+      </button>
+
+      <div class="side-acc dd up" id="accDD">
+        <button class="dd-btn side-acc-btn" id="accDDBtn">
+          <span class="dd-ava" id="accDDAva">?</span>
+          <span class="side-acc-tx">
+            <b id="accDDText">Нет аккаунта</b>
+            <small id="accDDSub">Сменить профиль</small>
+          </span>
+          <span class="dd-chev"><svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></span>
+        </button>
+        <div class="side-acc-acts">
+          <button class="mini-btn" id="accAddBtn" title="Добавить аккаунт" aria-label="Добавить аккаунт">
             <svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
           </button>
-          <button class="round-btn danger" id="accDelBtn" title="Удалить аккаунт" aria-label="Удалить аккаунт">
+          <button class="mini-btn danger" id="accDelBtn" title="Удалить аккаунт" aria-label="Удалить аккаунт">
             <svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
           </button>
         </div>
+        <div class="dd-menu hidden" id="accDDMenu"></div>
       </div>
+    </aside>
 
-      <div class="lc-block">
-        <div class="lc-label-row">
-          <span class="lc-label">Выберите версию</span>
+    <main class="stage">
+      <section class="hero">
+        <div class="hero-top">
+          <span class="hero-chip" id="heroChip"><i></i><span id="heroState">Готов к запуску</span></span>
           <span class="lc-hint" id="playTimeHint"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg><span id="playTimeHintText">—</span></span>
         </div>
-        <div class="lc-row">
+        <h1 class="hero-title" id="heroTitle">Minecraft</h1>
+        <p class="hero-sub" id="heroSub">Выберите версию и нажмите «Играть»</p>
+        <button class="play-btn" id="playBtn">
+          <span class="play-ico" id="playIco"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></span>
+          <span id="playBtnText">ИГРАТЬ</span>
+        </button>
+        <div class="launch-progress hidden" id="playProgress">
+          <div class="lp-head"><span id="playProgStage">Подготовка…</span><span id="playProgPct"></span></div>
+          <div class="lp-bar"><i id="playProgBar"></i></div>
+        </div>
+      </section>
+
+      <section class="ver-panel">
+        <div class="ver-head">
+          <span class="ver-label">Версия игры</span>
+        </div>
+        <div class="ver-row">
           <div class="dd" id="verDD">
             <button class="dd-btn" id="verDDBtn">
               <span class="dd-ver-ic"><svg viewBox="0 0 24 24"><path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg></span>
@@ -78,33 +111,19 @@
             </button>
             <div class="dd-menu hidden" id="verDDMenu"></div>
           </div>
-          <button class="round-btn" id="verAddBtn" title="Установить версию" aria-label="Установить версию">
+          <button class="tool-btn" id="verAddBtn" title="Установить версию" aria-label="Установить версию">
             <svg viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
           </button>
-          <button class="round-btn" id="verFolderBtn" title="Папка игры" aria-label="Папка игры">
+          <button class="tool-btn" id="verFolderBtn" title="Папка игры" aria-label="Папка игры">
             <svg viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
           </button>
-          <button class="round-btn danger" id="verDelBtn" title="Удалить версию" aria-label="Удалить версию">
+          <button class="tool-btn danger" id="verDelBtn" title="Удалить версию" aria-label="Удалить версию">
             <svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>
           </button>
         </div>
-      </div>
-
-      <button class="play-btn" id="playBtn">
-        <span class="play-ico" id="playIco"><svg viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></svg></span>
-        <span id="playBtnText">ИГРАТЬ</span>
-      </button>
-      <div class="launch-progress hidden" id="playProgress">
-        <div class="lp-head"><span id="playProgStage">Подготовка…</span><span id="playProgPct"></span></div>
-        <div class="lp-bar"><i id="playProgBar"></i></div>
-      </div>
-      <button class="mods-entry" id="btnMods">
-        <span class="me-ic"><svg viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
-        <span class="me-tx"><b>Моды и модпаки</b><small>Modrinth и CurseForge</small></span>
-        <span class="me-arrow"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></span>
-      </button>
-    </section>
-  </main>
+      </section>
+    </main>
+  </div>
 </div>
 
 <!-- ============ ACCOUNTS ============ -->
